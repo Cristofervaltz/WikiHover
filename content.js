@@ -59,7 +59,6 @@
   let hoverTimeout = null;
   let hideTimeout = null;
   let selectionHoverTimeout = null;
-  let shiftHoverTimeout = null;
   let cardElement = null;
   let selectionBtnElement = null;
   let currentAbortController = null;
@@ -1065,44 +1064,6 @@
         hideSelectionBtn();
       }
     }, 20);
-  });
-
-  // esli zazhali shift i vedut myshkoy
-  document.addEventListener('mousemove', (event) => {
-    if (isSiteBlocked() || userSettings.triggerMode !== 'shift_hover') return;
-    if (!event.shiftKey) return;
-    if (event.target.closest('#wikihover-card') || event.target.closest('#wikihover-selection-btn')) return;
-
-    clearTimeout(shiftHoverTimeout);
-    shiftHoverTimeout = setTimeout(() => {
-      let word = '';
-      let rect = null;
-
-      if (document.caretRangeFromPoint) {
-        const range = document.caretRangeFromPoint(event.clientX, event.clientY);
-        if (range && range.startContainer && range.startContainer.nodeType === 3) {
-          const text = range.startContainer.nodeValue;
-          const offset = range.startOffset;
-          const match = text.slice(0, offset).match(/[\p{L}\p{N}_\-]+$/u);
-          const afterMatch = text.slice(offset).match(/^[\p{L}\p{N}_\-]+/u);
-          if (match || afterMatch) {
-            const start = match ? offset - match[0].length : offset;
-            const end = afterMatch ? offset + afterMatch[0].length : offset;
-            word = text.slice(start, end).trim();
-            const wordRange = document.createRange();
-            wordRange.setStart(range.startContainer, start);
-            wordRange.setEnd(range.startContainer, end);
-            rect = wordRange.getBoundingClientRect();
-          }
-        }
-      }
-
-      if (word && word.length >= 3 && !STOPWORDS.has(word.toLowerCase()) && rect) {
-        triggerSelectionLookup(word, rect);
-      }
-    }, 80);
-  }, { passive: true });
-
   // klik v storonu - pryachem vse
   document.addEventListener('mousedown', (event) => {
     if (!event.target.closest('#wikihover-selection-btn') && !event.target.closest('#wikihover-card')) {

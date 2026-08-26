@@ -37,27 +37,26 @@
 
 ## ✨ Key Features
 
-### 🖱️ 4 Flexible Activation Modes (Configurable in Settings)
+### 🖱️ 3 Flexible Activation Modes (Configurable in Settings)
 Choose how you prefer to trigger Wikipedia lookups from the minimalist extension popup:
 1. **Hover on Wiki Button (Default):** Double-click any word, and a small floating `[Wiki]` badge appears. Hovering over it opens the summary immediately — **0 extra clicks required**.
 2. **Instant on Double-Click:** Opens the summary card immediately upon highlighting text (bypasses the floating badge).
-3. **Hold Shift + Hover:** Hold the `Shift` key and glide your cursor over words on any page to preview summaries on the fly.
-4. **Only on Wikipedia Links:** Disables text selection popups entirely, activating only when hovering over Wikipedia hyperlinks in articles or AI chats.
+3. **Only on Wikipedia Links (Quiet Mode):** Disables text selection popups entirely, activating only when hovering over Wikipedia hyperlinks in articles or AI chats.
 
 ---
 
-### 🌐 Universal Language Pairs (`EN ⇄ Your Chosen Language`)
-- **English (`EN`)** is always available as the primary global encyclopedia.
-- Pick your preferred **Secondary Language** from the Settings menu:
-  - **German (`DE`)**, **French (`FR`)**, **Spanish (`ES`)**, **Russian (`RU`)**, **Chinese (`ZH`)**, **Japanese (`JA`)**, **Ukrainian (`UK`)**, **Italian (`IT`)**, **Portuguese (`PT`)**, **Polish (`PL`)**, **Turkish (`TR`)**, and more.
-- The summary card features a 1-click **`[EN | YOUR_LANG]`** toggle that dynamically resolves official Wikipedia **Interlanguage Links** (`Black hole` ⇄ `Schwarzes Loch` / `Trou noir` / `Agujero negro` / `Чёрная дыра`).
+### 🌐 Multi-Language Support (Choose Any 2, 3, 4+ Languages)
+- **English (`EN`)** is always available as the primary global reference.
+- Enable any combination of languages with 1 click in Settings:
+  - **Russian (`RU`)**, **German (`DE`)**, **French (`FR`)**, **Spanish (`ES`)**, **Chinese (`ZH`)**, **Japanese (`JA`)**, **Ukrainian (`UK`)**, **Italian (`IT`)**, **Portuguese (`PT`)**, **Polish (`PL`)**, **Turkish (`TR`)**, and more.
+- The summary card displays **strictly your selected languages** (e.g. `[EN | RU | DE]`), allowing instant seamless translation across all of them via Wikipedia's Interlanguage Link graph.
 
 ---
 
 ### 🎛️ Minimalist Settings Menu & Domain Blacklist
 Click the **`[W]`** extension icon in your browser toolbar to access a sleek, matte black-gray settings popup:
-- **Trigger Mode Selector:** Switch between Hover, Instant, Shift, or Links-Only modes.
-- **Secondary Language Selector:** Customize your bilingual reading pair.
+- **Trigger Mode Selector:** Switch between Hover, Instant, or Quiet Links-Only modes.
+- **Active Languages:** Clickable chips to toggle languages on/off.
 - **Theme Selection:** `Auto (Match Site)`, `Dark`, or `Light`.
 - **Domain Blacklist:** Exclude websites where you want WikiHover disabled (e.g., `figma.com`, `docs.google.com`, `sheets.google.com`).
 - **Real-Time Sync (`chrome.storage.sync`):** Settings apply instantly across all open tabs without requiring page refreshes.
