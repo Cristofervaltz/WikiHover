@@ -108,12 +108,19 @@
       return false;
     }
 
-    // Must share at least a 3-letter stem/prefix with query to avoid random body-text hits (e.g. искривляет -> Астрономия)
+    const qWords = q.split(/\s+/);
+    const hWords = h.split(/[\s—\-]+/);
+
+    // If single word query, reject long compound titles (> 2 words) to prevent matching specific subtopics (e.g. "искривление перегородки носа")
+    if (qWords.length === 1 && hWords.length > 2) {
+      return false;
+    }
+
+    // Must share at least a 3-letter stem/prefix with query
     const minStemLen = Math.min(3, q.length);
     const qStem = q.slice(0, minStemLen);
-    const hitWords = h.split(/[\s—\-]+/);
     
-    return hitWords.some(w => {
+    return hWords.some(w => {
       const wClean = w.replace(/^[«"']+|[»"']+$/g, '');
       return wClean.startsWith(qStem) || q.startsWith(wClean.slice(0, minStemLen));
     });
@@ -306,8 +313,7 @@
       if (e.target.closest('.wikihover-close-btn')) {
         e.preventDefault();
         e.stopPropagation();
-        isCardSticky = false;
-        hideCard();
+        hideCard(true);
       }
     });
 
@@ -745,8 +751,12 @@
   /**
    * Hide and cleanup card
    */
-  function hideCard() {
-    if (isMouseOverCard || isMouseOverSelectionBtn || isCardSticky) return;
+  function hideCard(force = false) {
+    if (!force && (isMouseOverCard || isMouseOverSelectionBtn || isCardSticky)) return;
+
+    isCardSticky = false;
+    isMouseOverCard = false;
+    isMouseOverSelectionBtn = false;
 
     if (cardElement) {
       cardElement.classList.remove('wikihover-visible');
