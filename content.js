@@ -1064,6 +1064,8 @@
         hideSelectionBtn();
       }
     }, 20);
+  });
+
   // klik v storonu - pryachem vse
   document.addEventListener('mousedown', (event) => {
     if (!event.target.closest('#wikihover-selection-btn') && !event.target.closest('#wikihover-card')) {
