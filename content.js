@@ -75,6 +75,12 @@
     try {
       chrome.storage.sync.get(DEFAULT_SETTINGS, (stored) => {
         userSettings = { ...DEFAULT_SETTINGS, ...stored };
+        if (!Array.isArray(userSettings.activeLanguages) || userSettings.activeLanguages.length === 0) {
+          userSettings.activeLanguages = ['en', 'ru'];
+        }
+        if (!userSettings.activeLanguages.includes('en')) {
+          userSettings.activeLanguages.unshift('en');
+        }
       });
 
       // slushaem esli yuzer pomenyal nastroiki v popape
@@ -82,6 +88,12 @@
         if (area === 'sync') {
           for (const key in changes) {
             userSettings[key] = changes[key].newValue;
+          }
+          if (!Array.isArray(userSettings.activeLanguages) || userSettings.activeLanguages.length === 0) {
+            userSettings.activeLanguages = ['en', 'ru'];
+          }
+          if (!userSettings.activeLanguages.includes('en')) {
+            userSettings.activeLanguages.unshift('en');
           }
           // esli sait zablokirovali pryachem kartochku nafig
           if (isSiteBlocked()) {
@@ -796,6 +808,8 @@
       cardElement.classList.add('wikihover-placement-bottom');
       cardElement.classList.remove('wikihover-placement-top');
     }
+
+    top = Math.max(window.scrollY + margin, top);
 
     cardElement.style.top = `${Math.round(top)}px`;
     cardElement.style.left = `${Math.round(left)}px`;
