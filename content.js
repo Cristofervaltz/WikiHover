@@ -12,8 +12,9 @@
   const CACHE_MAX_SIZE = 350;
   const summaryCache = new Map();
 
-  // Common functional stop words (Russian & English) that should not trigger encyclopedia popups
+  // Common functional stop words (English & Russian) that should not trigger encyclopedia popups
   const STOPWORDS = new Set([
+    // Russian
     'наиболее', 'однако', 'который', 'которая', 'которое', 'которые', 'является', 'являются',
     'поэтому', 'также', 'тоже', 'очень', 'кроме', 'между', 'через', 'после', 'перед', 'только',
     'почти', 'если', 'чтобы', 'когда', 'где', 'куда', 'почему', 'зачем', 'сколько', 'этот',
@@ -22,9 +23,25 @@
     'их', 'более', 'менее', 'самый', 'самая', 'самое', 'самые', 'даже', 'ведь', 'вот',
     'уже', 'ещё', 'лишь', 'чуть', 'разве', 'неужели', 'как', 'так', 'туда', 'сюда', 'здесь',
     'тут', 'там', 'везде', 'нигде', 'никогда', 'всегда', 'иногда', 'часто', 'редко', 'сейчас',
-    'теперь', 'тогда', 'потом', 'затем', 'the', 'a', 'an', 'and', 'or', 'but', 'in', 'on',
-    'at', 'to', 'for', 'of', 'with', 'by', 'from', 'up', 'about', 'into', 'over', 'after',
-    'most', 'more', 'less', 'very', 'which', 'who', 'whom', 'this', 'that', 'these', 'those'
+    'теперь', 'тогда', 'потом', 'затем', 'точка', 'точки', 'пример', 'примеры', 'шаг', 'шаги',
+    // English
+    'the', 'a', 'an', 'and', 'or', 'but', 'nor', 'so', 'yet', 'for', 'at', 'by', 'from',
+    'in', 'into', 'of', 'off', 'on', 'onto', 'out', 'over', 'to', 'up', 'with', 'about',
+    'above', 'across', 'after', 'against', 'along', 'among', 'around', 'before', 'behind',
+    'below', 'beneath', 'beside', 'between', 'beyond', 'during', 'except', 'inside', 'near',
+    'outside', 'past', 'since', 'through', 'throughout', 'toward', 'towards', 'under',
+    'underneath', 'until', 'upon', 'within', 'without', 'is', 'are', 'was', 'were', 'be',
+    'been', 'being', 'have', 'has', 'had', 'having', 'do', 'does', 'did', 'doing', 'would',
+    'should', 'could', 'shall', 'will', 'can', 'may', 'might', 'must', 'that', 'which',
+    'who', 'whom', 'whose', 'this', 'these', 'those', 'what', 'whatever', 'whichever',
+    'whoever', 'whomever', 'each', 'every', 'either', 'neither', 'all', 'both', 'few',
+    'many', 'several', 'some', 'any', 'none', 'one', 'two', 'more', 'most', 'other',
+    'another', 'such', 'much', 'own', 'same', 'very', 'too', 'also', 'just', 'only',
+    'quite', 'almost', 'rather', 'really', 'already', 'always', 'never', 'sometimes',
+    'often', 'usually', 'seldom', 'rarely', 'once', 'twice', 'here', 'there', 'now',
+    'then', 'soon', 'later', 'today', 'tomorrow', 'yesterday', 'ago', 'still', 'why',
+    'how', 'when', 'where', 'because', 'although', 'unless', 'while', 'whereas', 'though',
+    'even', 'despite', 'point', 'points', 'word', 'words', 'example', 'examples', 'note', 'step'
   ]);
 
   let activeAnchor = null;
@@ -172,17 +189,35 @@
       }
     } else if (lang === 'en') {
       const w = t.toLowerCase();
+      // Plural nouns
       if (w.endsWith('ies') && w.length > 4) candidates.push(capitalize(w.slice(0, -3) + 'y'));
-      if (w.endsWith('es') && w.length > 3) candidates.push(capitalize(w.slice(0, -2)));
-      if (w.endsWith('s') && w.length > 2) candidates.push(capitalize(w.slice(0, -1)));
-      if (w.endsWith('ing') && w.length > 4) {
-        candidates.push(capitalize(w.slice(0, -3)));
-        candidates.push(capitalize(w.slice(0, -3) + 'e'));
-        candidates.push(capitalize(w.slice(0, -3) + 'tion'));
-      }
-      if (w.endsWith('ed') && w.length > 3) {
+      if (w.endsWith('es') && w.length > 3) {
         candidates.push(capitalize(w.slice(0, -2)));
         candidates.push(capitalize(w.slice(0, -1)));
+      }
+      if (w.endsWith('s') && w.length > 2 && !w.endsWith('ss')) {
+        candidates.push(capitalize(w.slice(0, -1)));
+      }
+      // Verbs, participles & gerunds
+      if (w.endsWith('ing') && w.length > 4) {
+        const stem = w.slice(0, -3);
+        candidates.push(capitalize(stem));
+        candidates.push(capitalize(stem + 'e'));
+        candidates.push(capitalize(stem + 'tion'));
+        candidates.push(capitalize(stem + 'ment'));
+      }
+      if (w.endsWith('ed') && w.length > 3) {
+        const stem = w.slice(0, -2);
+        candidates.push(capitalize(stem));
+        candidates.push(capitalize(stem + 'e'));
+        candidates.push(capitalize(stem + 'ation'));
+      }
+      // Adverbs & adjectives
+      if (w.endsWith('ally') && w.length > 5) candidates.push(capitalize(w.slice(0, -4)));
+      if (w.endsWith('ly') && w.length > 4) candidates.push(capitalize(w.slice(0, -2)));
+      if (w.endsWith('ical') && w.length > 5) {
+        candidates.push(capitalize(w.slice(0, -4) + 'y'));
+        candidates.push(capitalize(w.slice(0, -4) + 'ics'));
       }
     }
 

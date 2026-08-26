@@ -94,15 +94,16 @@ To get the LLM to format terms with Wikipedia links, add the prompt below to you
 
 ```
 WikiHover/
-├── manifest.json            # Manifest V3 configuration & permissions
-├── content.js               # Event interception, API fetcher, LRU cache & DOM renderer
-├── styles.css               # Hovercard typography, dark/light themes & animations
+├── manifest.json            # Manifest V3 configuration, permissions & worker registration
+├── background.js            # Background service worker (cross-origin image fetching without CSP/CORS)
+├── content.js               # Event interception, smart selection, LRU caching & DOM rendering
+├── styles.css               # Hovercard typography, glassmorphic themes & animations
 ├── icons/                   # Extension icons (16px, 48px, 128px)
 │   ├── icon16.png
 │   ├── icon48.png
 │   └── icon128.png
 ├── prompts/
-│   └── system_prompt.md     # Ready-to-use custom instructions for ChatGPT/Claude/Gemini
+│   └── system_prompt.md     # Custom instructions for ChatGPT, Claude, Gemini, DeepSeek
 └── README.md                # Documentation & installation guide
 ```
 
@@ -110,9 +111,10 @@ WikiHover/
 
 ## 🛠 Tech Stack & Architecture
 
-- **Manifest V3:** Fully compliant with modern browser extension standards.
-- **Wikipedia REST API:** Leverages `https://{lang}.wikipedia.org/api/rest_v1/page/summary/{title}` with native thumbnail extraction and localized excerpts.
-- **Vanilla JavaScript & CSS:** Zero external UI libraries, no bundler required, zero bloat, instant execution.
+- **Manifest V3 Architecture:** Fully compliant with modern Chrome & Edge extension security standards.
+- **Background Service Worker:** Transparently fetches and converts Wikipedia images to Base64 to bypass strict Content Security Policies (`CSP`) on AI platforms like ChatGPT and Claude.
+- **Multi-Tier Resolving Engine:** Direct Wikipedia REST Summary ➔ Morphological Stemming ➔ CirrusSearch Fulltext ➔ OpenSearch.
+- **Vanilla JavaScript & CSS:** Zero external UI libraries, no bundlers, zero bloat, instant execution (< 30 KB total).
 
 ---
 
