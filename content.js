@@ -95,7 +95,7 @@
   }
 
   /**
-   * Check if a search hit is relevant to the query (avoids showing unrelated list articles)
+   * Check if a search hit is relevant to the query (avoids showing unrelated list articles or random body-text hits)
    */
   function isRelevantSearchResult(query, hitTitle) {
     const q = query.toLowerCase().trim();
@@ -103,14 +103,20 @@
 
     if (h === q) return true;
 
-    // Reject list articles for single-word queries (e.g. "Наиболее" -> "Список самых...")
-    if (!q.includes(' ')) {
-      if (h.startsWith('список') || h.startsWith('list of') || h.includes('фамилии')) {
-        return false;
-      }
+    // Reject list articles
+    if (h.startsWith('список') || h.startsWith('list of') || h.includes('фамилии')) {
+      return false;
     }
 
-    return true;
+    // Must share at least a 3-letter stem/prefix with query to avoid random body-text hits (e.g. искривляет -> Астрономия)
+    const minStemLen = Math.min(3, q.length);
+    const qStem = q.slice(0, minStemLen);
+    const hitWords = h.split(/[\s—\-]+/);
+    
+    return hitWords.some(w => {
+      const wClean = w.replace(/^[«"']+|[»"']+$/g, '');
+      return wClean.startsWith(qStem) || q.startsWith(wClean.slice(0, minStemLen));
+    });
   }
 
   /**
@@ -127,6 +133,10 @@
       if (words.length === 1) {
         const w = t.toLowerCase();
         const endings = [
+          // Verbs & participles
+          'ируется', 'ируются', 'ирует', 'ируют', 'яется', 'ается', 'ются', 'утся', 'ятся', 'атся',
+          'яет', 'ает', 'ует', 'ет', 'ит', 'ут', 'ют', 'ат', 'ят', 'али', 'или', 'ала', 'ила', 'ать', 'ить', 'еть',
+          // Nouns & adjectives
           'ами', 'ями', 'ому', 'ему', 'ого', 'его', 'ыми', 'ими', 'остью', 'ости',
           'ей', 'ов', 'ев', 'ом', 'ем', 'ам', 'ям', 'ах', 'ях', 'ой', 'ей', 'ую', 'юю', 'ым', 'им',
           'ы', 'и', 'а', 'я', 'у', 'ю', 'е', 'о'
@@ -136,7 +146,11 @@
           if (w.endsWith(end) && w.length > end.length + 1) {
             const stem = w.slice(0, -end.length);
             candidates.push(capitalize(stem));
+            candidates.push(capitalize(stem + 'ение'));
+            candidates.push(capitalize(stem + 'ание'));
+            candidates.push(capitalize(stem + 'ация'));
             candidates.push(capitalize(stem + 'ь'));
+            candidates.push(capitalize(stem + 'ть'));
             candidates.push(capitalize(stem + 'а'));
             candidates.push(capitalize(stem + 'я'));
             candidates.push(capitalize(stem + 'о'));
@@ -157,6 +171,7 @@
       if (w.endsWith('ing') && w.length > 4) {
         candidates.push(capitalize(w.slice(0, -3)));
         candidates.push(capitalize(w.slice(0, -3) + 'e'));
+        candidates.push(capitalize(w.slice(0, -3) + 'tion'));
       }
       if (w.endsWith('ed') && w.length > 3) {
         candidates.push(capitalize(w.slice(0, -2)));
