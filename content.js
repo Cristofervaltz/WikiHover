@@ -405,6 +405,31 @@
   }
 
   /**
+   * Fetch image and convert to Base64 data URL to bypass strict page Content Security Policy (CSP)
+   */
+  async function fetchImageAsDataUrl(imgUrl, signal) {
+    if (!imgUrl) return null;
+    try {
+      const res = await fetch(imgUrl, {
+        signal,
+        headers: {
+          'Api-User-Agent': 'WikiHoverCards/1.2 (AI Chat Extension; https://github.com/Cristofervaltz/WikiHover)'
+        }
+      });
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Fetch single article summary by exact title
    */
   async function fetchSummaryDirect(lang, title, signal) {
@@ -414,17 +439,23 @@
       signal,
       headers: {
         'Accept': 'application/json',
-        'Api-User-Agent': 'WikiHoverCards/1.1 (AI Chat Extension; https://github.com/Cristofervaltz/WikiHover)'
+        'Api-User-Agent': 'WikiHoverCards/1.2 (AI Chat Extension; https://github.com/Cristofervaltz/WikiHover)'
       }
     });
 
     if (!response.ok) return null;
     const data = await response.json();
+
+    let thumbnailDataUrl = null;
+    if (data.thumbnail?.source) {
+      thumbnailDataUrl = await fetchImageAsDataUrl(data.thumbnail.source, signal);
+    }
+
     return {
       title: data.titles?.normalized || data.title || title,
       description: data.description || '',
       extract: data.extract || data.description || 'No extract available.',
-      thumbnail: data.thumbnail?.source || null,
+      thumbnail: thumbnailDataUrl,
       lang: lang.toUpperCase(),
       pageUrl: data.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title)}`
     };
