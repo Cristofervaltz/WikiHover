@@ -40,6 +40,11 @@
     }
   }
 
+  function capitalize(str) {
+    if (!str) return '';
+    return str.charAt(0).toUpperCase() + str.slice(1);
+  }
+
   /**
    * Detect text language for selection lookup
    */
@@ -72,40 +77,40 @@
       if (words.length === 1) {
         const w = t.toLowerCase();
         const endings = [
-          'ами', 'ями', 'ому', 'ему', 'ого', 'его', 'ыми', 'ими', 'ость', 'ости', 'остью',
+          'ами', 'ями', 'ому', 'ему', 'ого', 'его', 'ыми', 'ими', 'остью', 'ости',
           'ей', 'ов', 'ев', 'ом', 'ем', 'ам', 'ям', 'ах', 'ях', 'ой', 'ей', 'ую', 'юю', 'ым', 'им',
           'ы', 'и', 'а', 'я', 'у', 'ю', 'е', 'о'
         ];
 
         for (const end of endings) {
-          if (w.endsWith(end) && w.length > end.length + 2) {
+          if (w.endsWith(end) && w.length > end.length + 1) {
             const stem = w.slice(0, -end.length);
-            candidates.push(stem);
-            candidates.push(stem + 'а');
-            candidates.push(stem + 'я');
-            candidates.push(stem + 'ь');
-            candidates.push(stem + 'о');
-            candidates.push(stem + 'е');
-            candidates.push(stem + 'й');
-            candidates.push(stem + 'ый');
-            candidates.push(stem + 'ий');
-            candidates.push(stem + 'ость');
+            candidates.push(capitalize(stem));
+            candidates.push(capitalize(stem + 'ь'));
+            candidates.push(capitalize(stem + 'а'));
+            candidates.push(capitalize(stem + 'я'));
+            candidates.push(capitalize(stem + 'о'));
+            candidates.push(capitalize(stem + 'е'));
+            candidates.push(capitalize(stem + 'й'));
+            candidates.push(capitalize(stem + 'ый'));
+            candidates.push(capitalize(stem + 'ий'));
+            candidates.push(capitalize(stem + 'ость'));
             break;
           }
         }
       }
     } else if (lang === 'en') {
       const w = t.toLowerCase();
-      if (w.endsWith('ies') && w.length > 4) candidates.push(w.slice(0, -3) + 'y');
-      if (w.endsWith('es') && w.length > 3) candidates.push(w.slice(0, -2));
-      if (w.endsWith('s') && w.length > 2) candidates.push(w.slice(0, -1));
+      if (w.endsWith('ies') && w.length > 4) candidates.push(capitalize(w.slice(0, -3) + 'y'));
+      if (w.endsWith('es') && w.length > 3) candidates.push(capitalize(w.slice(0, -2)));
+      if (w.endsWith('s') && w.length > 2) candidates.push(capitalize(w.slice(0, -1)));
       if (w.endsWith('ing') && w.length > 4) {
-        candidates.push(w.slice(0, -3));
-        candidates.push(w.slice(0, -3) + 'e');
+        candidates.push(capitalize(w.slice(0, -3)));
+        candidates.push(capitalize(w.slice(0, -3) + 'e'));
       }
       if (w.endsWith('ed') && w.length > 3) {
-        candidates.push(w.slice(0, -2));
-        candidates.push(w.slice(0, -1));
+        candidates.push(capitalize(w.slice(0, -2)));
+        candidates.push(capitalize(w.slice(0, -1)));
       }
     }
 
@@ -132,7 +137,7 @@
 
     // Capitalize first character (Wikipedia standard convention)
     if (title.length > 0) {
-      title = title.charAt(0).toUpperCase() + title.slice(1);
+      title = capitalize(title);
     }
 
     return title;
@@ -403,6 +408,7 @@
    * Fetch single article summary by exact title
    */
   async function fetchSummaryDirect(lang, title, signal) {
+    if (!title) return null;
     const endpoint = `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}`;
     const response = await fetch(endpoint, {
       signal,
@@ -427,9 +433,9 @@
   /**
    * Intelligent Multi-Tier Fetcher:
    * 1. Direct Summary
-   * 2. OpenSearch (auto-complete / stemming)
-   * 3. CirrusSearch (morphology & fulltext query)
-   * 4. Lemmatization candidate search (for Russian/English inflections)
+   * 2. Lemmatization candidates (Russian / English root forms)
+   * 3. CirrusSearch Query (morphology & fulltext query)
+   * 4. OpenSearch (auto-complete / prefix search)
    */
   async function fetchSummary(lang, title) {
     const cacheKey = `${lang}:${title.toLowerCase()}`;
@@ -451,25 +457,17 @@
         return result;
       }
 
-      // 2. OpenSearch (fast prefix / stemming search)
-      try {
-        const osUrl = `https://${lang}.wikipedia.org/w/api.php?action=opensearch&format=json&origin=*&search=${encodeURIComponent(title)}&limit=3`;
-        const osRes = await fetch(osUrl, { signal });
-        if (osRes.ok) {
-          const osData = await osRes.json();
-          if (osData[1] && osData[1].length > 0) {
-            for (const matchedTitle of osData[1]) {
-              result = await fetchSummaryDirect(lang, matchedTitle, signal);
-              if (result) {
-                cacheResult(cacheKey, result);
-                return result;
-              }
-            }
-          }
+      // 2. Lemmatization root candidates (inflected Russian / English noun and adjective forms)
+      const morphCandidates = generateMorphologyCandidates(title, lang);
+      for (const candidate of morphCandidates) {
+        result = await fetchSummaryDirect(lang, candidate, signal);
+        if (result) {
+          cacheResult(cacheKey, result);
+          return result;
         }
-      } catch {}
+      }
 
-      // 3. CirrusSearch Query (deep morphological search)
+      // 3. CirrusSearch Query (deep morphological fulltext search)
       try {
         const srUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(title)}&format=json&origin=*&srlimit=2`;
         const srRes = await fetch(srUrl, { signal });
@@ -488,15 +486,23 @@
         }
       } catch {}
 
-      // 4. Lemmatization candidates (inflected Russian / English noun and adjective forms)
-      const morphCandidates = generateMorphologyCandidates(title, lang);
-      for (const candidate of morphCandidates) {
-        result = await fetchSummaryDirect(lang, candidate, signal);
-        if (result) {
-          cacheResult(cacheKey, result);
-          return result;
+      // 4. OpenSearch (fast prefix / stemming search)
+      try {
+        const osUrl = `https://${lang}.wikipedia.org/w/api.php?action=opensearch&format=json&origin=*&search=${encodeURIComponent(title)}&limit=2`;
+        const osRes = await fetch(osUrl, { signal });
+        if (osRes.ok) {
+          const osData = await osRes.json();
+          if (osData[1] && osData[1].length > 0) {
+            for (const matchedTitle of osData[1]) {
+              result = await fetchSummaryDirect(lang, matchedTitle, signal);
+              if (result) {
+                cacheResult(cacheKey, result);
+                return result;
+              }
+            }
+          }
         }
-      }
+      } catch {}
 
       throw new Error(`«${title}» not found on Wikipedia`);
     } catch (err) {
@@ -652,7 +658,7 @@
           <a href="${escapeHtml(parsed.canonicalUrl)}" target="_blank" rel="noopener noreferrer" class="wikihover-btn">
             <span>Open Wikipedia</span>
             <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
-              <path fill-rule="evenodd" d="M5.22 14.78a.75.75 0 001.06 0l7.22-7.22v5.69a.75.75 0 001.5 0v-7.5a.75.75 0 00-.75-.75h-7.5a.75.75 0 000 1.5h5.69l-7.22 7.22a.75.75 0 000 1.06z" clip-rule="evenodd" />
+              <path fill-rule="evenodd" d="M5.22 14.78a.75.75 0 001.06 0l7.22-7.22v5.69a.75.75 0 001.5 0v-7.5a.75.75 0 000 1.5h5.69l-7.22 7.22a.75.75 0 000 1.06z" clip-rule="evenodd" />
             </svg>
           </a>
         </div>
