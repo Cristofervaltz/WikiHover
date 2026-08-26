@@ -40,14 +40,17 @@ body.dark #wikihover-card {
 
 /* Subtle styling for in-chat Wikipedia links */
 a.wikihover-enhanced {
-  text-decoration: underline dotted var(--wikihover-highlight-underline) 1.5px !important;
-  text-underline-offset: 3px !important;
-  transition: background-color 0.15s ease, text-decoration-color 0.15s ease !important;
+  text-decoration: none !important;
+  border-bottom: 1.5px dotted var(--wikihover-highlight-underline) !important;
+  padding-bottom: 1px !important;
+  color: inherit !important;
+  transition: border-color 0.15s ease, background-color 0.15s ease !important;
   border-radius: 2px !important;
 }
 
 a.wikihover-enhanced:hover {
-  text-decoration: underline solid var(--wikihover-highlight-underline) 1.5px !important;
+  text-decoration: none !important;
+  border-bottom: 1.5px solid var(--wikihover-link) !important;
   background-color: rgba(37, 99, 235, 0.08) !important;
 }
 

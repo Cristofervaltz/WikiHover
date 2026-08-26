@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "WikiHover: Wikipedia Hovercards for AI Chats",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Instant Wikipedia summary previews when hovering over term links or double-clicking text in ChatGPT, Claude, Gemini, DeepSeek, GLM (z.ai), and all AI chats.",
   "permissions": [
     "storage"
   ],
   "host_permissions": [
-    "https://*.wikipedia.org/*"
+    "https://*.wikipedia.org/*",
+    "https://*.wikimedia.org/*"
   ],
   "content_scripts": [
     {

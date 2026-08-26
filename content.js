@@ -603,7 +603,7 @@
         <div class="wikihover-header-row ${hasThumb ? 'has-thumbnail' : ''}">
           ${hasThumb ? `
             <div class="wikihover-thumb-wrapper">
-              <img src="${escapeHtml(data.thumbnail)}" alt="${escapeHtml(data.title)}" class="wikihover-thumb" loading="lazy" />
+              <img src="${escapeHtml(data.thumbnail)}" alt="" class="wikihover-thumb" loading="lazy" referrerpolicy="no-referrer" crossorigin="anonymous" onerror="this.closest('.wikihover-thumb-wrapper').style.display='none';" />
             </div>
           ` : ''}
           <div class="wikihover-title-block">
