@@ -671,7 +671,10 @@
         }
       } catch {}
 
-      throw new Error(`«${title}» — энциклопедическая статья не найдена`);
+      const notFoundMsg = (lang.toLowerCase() === 'ru') 
+        ? `«${title}» — энциклопедическая статья не найдена` 
+        : `"${title}" — No encyclopedia article found`;
+      throw new Error(notFoundMsg);
     } catch (err) {
       if (err.name === 'AbortError') return null;
       throw err;
@@ -809,6 +812,11 @@
   function renderError(parsed, message) {
     const card = getOrCreateCard();
     card.classList.toggle('wikihover-dark', isDarkMode());
+
+    const isRu = (parsed.lang || '').toUpperCase() === 'RU';
+    const defaultMsg = isRu ? 'Энциклопедическая статья не найдена.' : 'No encyclopedia article found.';
+    const buttonText = isRu ? 'Открыть Википедию' : 'Open Wikipedia';
+
     card.innerHTML = `
       <div class="wikihover-inner wikihover-error-state">
         <button class="wikihover-close-btn" type="button" aria-label="Close">
@@ -821,12 +829,12 @@
           <span class="wikihover-source">Wikipedia</span>
         </div>
         <h4 class="wikihover-title">${escapeHtml(parsed.title)}</h4>
-        <p class="wikihover-extract wikihover-error-text">${escapeHtml(message || 'Статья не найдена.')}</p>
+        <p class="wikihover-extract wikihover-error-text">${escapeHtml(message || defaultMsg)}</p>
         <div class="wikihover-footer">
           <a href="${escapeHtml(parsed.canonicalUrl)}" target="_blank" rel="noopener noreferrer" class="wikihover-btn">
-            <span>Open Wikipedia</span>
+            <span>${escapeHtml(buttonText)}</span>
             <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
-              <path fill-rule="evenodd" d="M5.22 14.78a.75.75 0 001.06 0l7.22-7.22v5.69a.75.75 0 001.5 0v-7.5a.75.75 0 000 1.5h5.69l-7.22 7.22a.75.75 0 000 1.06z" clip-rule="evenodd" />
+              <path fill-rule="evenodd" d="M5.22 14.78a.75.75 0 001.06 0l7.22-7.22v5.69a.75.75 0 001.5 0v-7.5a.75.75 0 00-.75-.75h-7.5a.75.75 0 000 1.5h5.69l-7.22 7.22a.75.75 0 000 1.06z" clip-rule="evenodd" />
             </svg>
           </a>
         </div>
