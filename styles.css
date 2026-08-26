@@ -1,0 +1,348 @@
+/**
+ * WikiHover: Modern & Elegant Hovercard Styles
+ */
+
+:root {
+  --wikihover-bg: #ffffff;
+  --wikihover-text: #1a1a1a;
+  --wikihover-muted: #666666;
+  --wikihover-border: rgba(0, 0, 0, 0.1);
+  --wikihover-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.08);
+  --wikihover-badge-bg: #f1f3f5;
+  --wikihover-badge-text: #495057;
+  --wikihover-link: #2563eb;
+  --wikihover-btn-bg: #f8fafc;
+  --wikihover-btn-border: #e2e8f0;
+  --wikihover-btn-hover: #f1f5f9;
+  --wikihover-skeleton-base: #e5e7eb;
+  --wikihover-skeleton-highlight: #f3f4f6;
+  --wikihover-highlight-underline: rgba(37, 99, 235, 0.45);
+}
+
+.wikihover-dark,
+:root[data-theme="dark"] #wikihover-card,
+body.dark #wikihover-card {
+  --wikihover-bg: #1e1e24;
+  --wikihover-text: #f3f4f6;
+  --wikihover-muted: #9ca3af;
+  --wikihover-border: rgba(255, 255, 255, 0.12);
+  --wikihover-shadow: 0 16px 32px -4px rgba(0, 0, 0, 0.45), 0 6px 12px -2px rgba(0, 0, 0, 0.3);
+  --wikihover-badge-bg: #2d2d38;
+  --wikihover-badge-text: #cbd5e1;
+  --wikihover-link: #60a5fa;
+  --wikihover-btn-bg: #282834;
+  --wikihover-btn-border: #3f3f4e;
+  --wikihover-btn-hover: #343444;
+  --wikihover-skeleton-base: #2a2a35;
+  --wikihover-skeleton-highlight: #3b3b4a;
+  --wikihover-highlight-underline: rgba(96, 165, 250, 0.55);
+}
+
+/* Subtle styling for in-chat Wikipedia links */
+a.wikihover-enhanced {
+  text-decoration: underline dotted var(--wikihover-highlight-underline) 1.5px !important;
+  text-underline-offset: 3px !important;
+  transition: background-color 0.15s ease, text-decoration-color 0.15s ease !important;
+  border-radius: 2px !important;
+}
+
+a.wikihover-enhanced:hover {
+  text-decoration: underline solid var(--wikihover-highlight-underline) 1.5px !important;
+  background-color: rgba(37, 99, 235, 0.08) !important;
+}
+
+.dark a.wikihover-enhanced:hover,
+[data-theme="dark"] a.wikihover-enhanced:hover {
+  background-color: rgba(96, 165, 250, 0.12) !important;
+}
+
+/* Card Container */
+#wikihover-card {
+  position: absolute;
+  z-index: 2147483647;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  background: var(--wikihover-bg);
+  color: var(--wikihover-text);
+  border: 1px solid var(--wikihover-border);
+  border-radius: 12px;
+  box-shadow: var(--wikihover-shadow);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 13.5px;
+  line-height: 1.5;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px) scale(0.98);
+  transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+              transform 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+              visibility 0.18s;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+#wikihover-card.wikihover-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+/* Invisible hover bridge between trigger and card */
+#wikihover-card::before {
+  content: '';
+  position: absolute;
+  top: -14px;
+  left: 0;
+  right: 0;
+  height: 14px;
+  pointer-events: auto;
+}
+
+#wikihover-card.wikihover-placement-top::before {
+  top: auto;
+  bottom: -14px;
+  height: 14px;
+}
+
+#wikihover-card.wikihover-placement-top {
+  transform: translateY(-4px) scale(0.98);
+}
+
+#wikihover-card.wikihover-placement-top.wikihover-visible {
+  transform: translateY(0) scale(1);
+}
+
+/* Card Inner Content */
+.wikihover-inner {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+}
+
+/* Header & Meta */
+.wikihover-header-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.wikihover-top-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.wikihover-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background-color: var(--wikihover-badge-bg);
+  color: var(--wikihover-badge-text);
+  text-transform: uppercase;
+}
+
+.wikihover-source {
+  font-size: 11px;
+  color: var(--wikihover-muted);
+  font-weight: 500;
+}
+
+.wikihover-title-block {
+  flex: 1;
+  min-width: 0;
+}
+
+.wikihover-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--wikihover-text);
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.wikihover-subtitle {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--wikihover-muted);
+  font-style: italic;
+  line-height: 1.35;
+}
+
+/* Thumbnail */
+.wikihover-thumb-wrapper {
+  flex-shrink: 0;
+  width: 68px;
+  height: 68px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--wikihover-border);
+  background-color: var(--wikihover-badge-bg);
+}
+
+.wikihover-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Body / Extract */
+.wikihover-body {
+  margin: 0;
+}
+
+.wikihover-extract {
+  margin: 0;
+  font-size: 13px;
+  color: var(--wikihover-text);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Footer / Actions */
+.wikihover-footer {
+  margin-top: 2px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.wikihover-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background-color: var(--wikihover-btn-bg);
+  border: 1px solid var(--wikihover-btn-border);
+  color: var(--wikihover-link);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none !important;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.wikihover-btn:hover {
+  background-color: var(--wikihover-btn-hover);
+  text-decoration: none !important;
+}
+
+.wikihover-btn svg {
+  transition: transform 0.15s ease;
+}
+
+.wikihover-btn:hover svg {
+  transform: translate(1px, -1px);
+}
+
+/* Skeleton Loading State */
+.wikihover-skeleton {
+  border-radius: 4px;
+  background: linear-gradient(90deg, 
+    var(--wikihover-skeleton-base) 25%, 
+    var(--wikihover-skeleton-highlight) 50%, 
+    var(--wikihover-skeleton-base) 75%
+  );
+  background-size: 200% 100%;
+  animation: wikihover-shimmer 1.4s infinite;
+}
+
+@keyframes wikihover-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.wikihover-skeleton-title {
+  height: 16px;
+  width: 65%;
+}
+
+.wikihover-skeleton-desc {
+  height: 12px;
+  width: 45%;
+  margin-bottom: 6px;
+}
+
+.wikihover-skeleton-text {
+  height: 12px;
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+/* Error State */
+.wikihover-error-text {
+  color: var(--wikihover-muted);
+  font-style: italic;
+  font-size: 12.5px;
+}
+
+/* Floating Selection Action Button [W] */
+#wikihover-selection-btn {
+  position: absolute;
+  z-index: 2147483646;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
+  background: var(--wikihover-bg);
+  color: var(--wikihover-text);
+  border: 1px solid var(--wikihover-border);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px) scale(0.92);
+  transition: opacity 0.14s cubic-bezier(0.16, 1, 0.3, 1),
+              transform 0.14s cubic-bezier(0.16, 1, 0.3, 1),
+              visibility 0.14s,
+              background-color 0.15s ease,
+              border-color 0.15s ease;
+  user-select: none;
+  -webkit-user-select: none;
+  box-sizing: border-box;
+}
+
+#wikihover-selection-btn svg {
+  color: var(--wikihover-link);
+  flex-shrink: 0;
+}
+
+#wikihover-selection-btn.wikihover-btn-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+}
+
+#wikihover-selection-btn:hover {
+  background: var(--wikihover-btn-hover);
+  border-color: var(--wikihover-link);
+  transform: translateY(-1px) scale(1.03);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+
+#wikihover-selection-btn:active {
+  transform: translateY(0) scale(0.97);
+}

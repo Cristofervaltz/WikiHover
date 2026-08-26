@@ -1,0 +1,733 @@
+/**
+ * WikiHover: Wikipedia Hovercards for AI / LLM Chats
+ * Manifest V3 Content Script
+ */
+
+(() => {
+  'use strict';
+
+  // Config & Cache
+  const HOVER_DELAY = 120; // Snappy hover activation
+  const HIDE_DELAY = 180;  // Dismiss buffer
+  const CACHE_MAX_SIZE = 300;
+  const summaryCache = new Map();
+
+  let activeAnchor = null;
+  let hoverTimeout = null;
+  let hideTimeout = null;
+  let cardElement = null;
+  let selectionBtnElement = null;
+  let currentAbortController = null;
+  let isMouseOverCard = false;
+  let isMouseOverSelectionBtn = false;
+  let currentSelectionText = '';
+  let currentSelectionRect = null;
+
+  /**
+   * Safely decode URI components
+   */
+  function safeDecode(str) {
+    if (!str) return '';
+    try {
+      return decodeURIComponent(str);
+    } catch {
+      try {
+        return decodeURI(str);
+      } catch {
+        return str;
+      }
+    }
+  }
+
+  /**
+   * Detect text language for selection lookup
+   */
+  function detectTextLanguage(text) {
+    if (!text) return 'en';
+    // Cyrillic -> Russian Wikipedia
+    if (/[\u0400-\u04FF]/i.test(text)) return 'ru';
+    // Chinese -> Chinese Wikipedia
+    if (/[\u4E00-\u9FFF]/i.test(text)) return 'zh';
+    // Japanese -> Japanese Wikipedia
+    if (/[\u3040-\u30FF]/i.test(text)) return 'ja';
+    
+    // Default to browser language if it's one of major wikis, else English
+    const navLang = (navigator.language || 'en').slice(0, 2).toLowerCase();
+    return ['de', 'fr', 'es', 'it', 'uk', 'pl', 'pt', 'ru'].includes(navLang) ? navLang : 'en';
+  }
+
+  /**
+   * Clean trailing punctuation and symbols from Wikipedia title
+   * Removes arrows (↗, →), colons (:), brackets, quotes, and punctuation
+   */
+  function cleanWikipediaTitle(rawTitle) {
+    let title = safeDecode(rawTitle).trim();
+
+    // Strip section anchors or query parameters (e.g. Article#Section -> Article)
+    title = title.split('#')[0].split('?')[0];
+
+    // Remove leading and trailing quotes or brackets
+    title = title.replace(/^[«"'\(\[\{]+|[»"'\)\]\}]+$/g, '').trim();
+
+    // Remove any trailing non-alphanumeric / non-letter characters (arrows, colons, dots, quotes, etc.)
+    title = title.replace(/[^\p{L}\p{N}\s_]+$/gu, '').trim();
+
+    // Normalize multiple spaces and underscores
+    title = title.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+
+    // Capitalize first character (Wikipedia standard convention)
+    if (title.length > 0) {
+      title = title.charAt(0).toUpperCase() + title.slice(1);
+    }
+
+    return title;
+  }
+
+  /**
+   * Parse Wikipedia URL to extract language and page title
+   * Supports:
+   * - https://ru.wikipedia.org/wiki/Article_Title
+   * - https://en.m.wikipedia.org/wiki/Article_Title
+   * - https://ru.wikipedia.org/w/index.php?title=Article_Title
+   * - Redirect URLs (ChatGPT/Bing/Google outgoing wrappers: ?url=https%3A%2F%2F...)
+   */
+  function parseWikipediaUrl(urlStr) {
+    if (!urlStr) return null;
+
+    try {
+      let url;
+      if (urlStr.startsWith('//')) {
+        url = new URL('https:' + urlStr);
+      } else if (urlStr.startsWith('/wiki/')) {
+        url = new URL('https://en.wikipedia.org' + urlStr);
+      } else {
+        url = new URL(urlStr);
+      }
+
+      // Check if URL is a redirect wrapper with embedded Wikipedia link (ChatGPT / Search redirect)
+      if (!url.hostname.includes('wikipedia.org')) {
+        for (const paramName of ['url', 'target', 'q', 'u', 'link']) {
+          const nestedUrl = url.searchParams.get(paramName);
+          if (nestedUrl && nestedUrl.includes('wikipedia.org')) {
+            return parseWikipediaUrl(nestedUrl);
+          }
+        }
+        return null;
+      }
+
+      const hostMatch = url.hostname.match(/^([a-z0-9-]+)(?:\.m)?\.wikipedia\.org$/i);
+      if (!hostMatch) return null;
+
+      const lang = hostMatch[1].toLowerCase();
+      let rawTitle = '';
+
+      // Format 1: /wiki/Article_Title
+      if (url.pathname.startsWith('/wiki/')) {
+        rawTitle = url.pathname.slice(6);
+      }
+      // Format 2: /w/index.php?title=Article_Title
+      else if (url.searchParams.has('title')) {
+        rawTitle = url.searchParams.get('title');
+      }
+
+      if (!rawTitle) return null;
+
+      const cleanedTitle = cleanWikipediaTitle(rawTitle);
+      if (!cleanedTitle) return null;
+
+      return {
+        lang,
+        rawTitle,
+        title: cleanedTitle,
+        canonicalUrl: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(cleanedTitle.replace(/ /g, '_'))}`
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Determine if element or its parent is a Wikipedia link or citation pill
+   */
+  function getWikipediaAnchor(target) {
+    if (!target || !(target instanceof Element)) return null;
+
+    // NEVER trigger hover events for elements inside the hovercard or selection button!
+    if (target.closest('#wikihover-card') || target.closest('#wikihover-selection-btn')) return null;
+
+    // Check standard <a> tags or elements with data-url / data-href attributes (ChatGPT search citations)
+    const element = target.closest('a[href*="wikipedia.org"], [data-url*="wikipedia.org"], [data-href*="wikipedia.org"], a[href*="url="], a[href*="target="]');
+    if (!element) return null;
+
+    const urlCandidate = element.getAttribute('href') || 
+                         element.getAttribute('data-url') || 
+                         element.getAttribute('data-href') || 
+                         element.href;
+
+    if (!urlCandidate) return null;
+
+    const parsed = parseWikipediaUrl(urlCandidate);
+    if (!parsed) return null;
+
+    return { anchor: element, parsed };
+  }
+
+  /**
+   * Create or retrieve singleton Hovercard DOM element
+   */
+  function getOrCreateCard() {
+    if (cardElement) return cardElement;
+
+    cardElement = document.createElement('div');
+    cardElement.id = 'wikihover-card';
+    cardElement.className = 'wikihover-card';
+    cardElement.setAttribute('role', 'dialog');
+    cardElement.setAttribute('aria-label', 'Wikipedia Preview');
+
+    cardElement.addEventListener('mouseenter', () => {
+      isMouseOverCard = true;
+      clearTimeout(hideTimeout);
+    });
+
+    cardElement.addEventListener('mouseleave', () => {
+      isMouseOverCard = false;
+      scheduleHide();
+    });
+
+    document.body.appendChild(cardElement);
+    return cardElement;
+  }
+
+  /**
+   * Create or retrieve singleton Selection Action Button [W]
+   */
+  function getOrCreateSelectionBtn() {
+    if (selectionBtnElement) return selectionBtnElement;
+
+    selectionBtnElement = document.createElement('button');
+    selectionBtnElement.id = 'wikihover-selection-btn';
+    selectionBtnElement.className = 'wikihover-selection-btn';
+    selectionBtnElement.setAttribute('type', 'button');
+    selectionBtnElement.setAttribute('aria-label', 'Search term in Wikipedia');
+    selectionBtnElement.innerHTML = `
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+        <path d="M12.09 13.064l2.092-6.52h1.864l-3.076 9.072h-1.804l-2.072-6.284-2.072 6.284H5.218L2.142 6.544h1.864l2.092 6.52 1.988-6.52h1.916l2.088 6.52zm8.014 3.492h-1.864l-2.092-6.52-1.988 6.52H12.24l3.076-9.072h1.804l2.072 6.284 2.072-6.284h1.804l-3.076 9.072z" />
+      </svg>
+      <span>Wiki</span>
+    `;
+
+    selectionBtnElement.addEventListener('mouseenter', () => {
+      isMouseOverSelectionBtn = true;
+      clearTimeout(hideTimeout);
+    });
+
+    selectionBtnElement.addEventListener('mouseleave', () => {
+      isMouseOverSelectionBtn = false;
+    });
+
+    selectionBtnElement.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (!currentSelectionText) return;
+
+      const lang = detectTextLanguage(currentSelectionText);
+      const cleanTitle = cleanWikipediaTitle(currentSelectionText);
+      if (!cleanTitle) return;
+
+      const parsed = {
+        lang,
+        rawTitle: cleanTitle,
+        title: cleanTitle,
+        canonicalUrl: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(cleanTitle.replace(/ /g, '_'))}`
+      };
+
+      // Create a virtual anchor target at the selection rect
+      const virtualTarget = {
+        getBoundingClientRect: () => currentSelectionRect || {
+          top: 100, bottom: 120, left: 100, right: 200, width: 100, height: 20
+        }
+      };
+
+      activeAnchor = virtualTarget;
+      hideSelectionBtn();
+      renderSkeleton(parsed);
+
+      try {
+        const summary = await fetchSummary(parsed.lang, parsed.title);
+        if (summary && activeAnchor === virtualTarget) {
+          renderCard(summary);
+        }
+      } catch (err) {
+        if (activeAnchor === virtualTarget) {
+          renderError(parsed, err.message);
+        }
+      }
+    });
+
+    document.body.appendChild(selectionBtnElement);
+    return selectionBtnElement;
+  }
+
+  function showSelectionBtn(rect, text) {
+    currentSelectionText = text;
+    currentSelectionRect = rect;
+
+    const btn = getOrCreateSelectionBtn();
+    btn.classList.toggle('wikihover-dark', isDarkMode());
+
+    // Position above or below selection
+    const btnWidth = 68;
+    const btnHeight = 28;
+    let top = rect.top + window.scrollY - btnHeight - 8;
+    let left = rect.left + window.scrollX + (rect.width / 2) - (btnWidth / 2);
+
+    // If too close to top, place below selection
+    if (rect.top < 45) {
+      top = rect.bottom + window.scrollY + 8;
+    }
+
+    const minLeft = window.scrollX + 12;
+    const maxLeft = window.scrollX + document.documentElement.clientWidth - btnWidth - 12;
+    left = Math.max(minLeft, Math.min(left, maxLeft));
+
+    btn.style.top = `${Math.round(top)}px`;
+    btn.style.left = `${Math.round(left)}px`;
+    btn.classList.add('wikihover-btn-visible');
+  }
+
+  function hideSelectionBtn() {
+    if (selectionBtnElement) {
+      selectionBtnElement.classList.remove('wikihover-btn-visible');
+    }
+  }
+
+  /**
+   * Detect current color scheme (Dark / Light) from page context
+   */
+  function isDarkMode() {
+    const root = document.documentElement;
+    const body = document.body;
+
+    if (
+      root.classList.contains('dark') ||
+      body.classList.contains('dark') ||
+      root.classList.contains('theme-dark') ||
+      body.classList.contains('theme-dark') ||
+      root.getAttribute('data-theme') === 'dark' ||
+      body.getAttribute('data-theme') === 'dark' ||
+      root.getAttribute('data-color-mode') === 'dark' ||
+      document.querySelector('.dark') !== null
+    ) {
+      return true;
+    }
+
+    const bodyBg = window.getComputedStyle(body).backgroundColor;
+    if (bodyBg && bodyBg !== 'transparent' && bodyBg !== 'rgba(0, 0, 0, 0)') {
+      const rgb = bodyBg.match(/\d+/g);
+      if (rgb && rgb.length >= 3) {
+        const lum = 0.299 * Number(rgb[0]) + 0.587 * Number(rgb[1]) + 0.114 * Number(rgb[2]);
+        return lum < 128;
+      }
+    }
+
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+
+  /**
+   * Fallback search if direct summary fails (e.g. casing/redirect quirks)
+   */
+  async function searchWikipediaFallback(lang, title, signal) {
+    const searchUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&prop=extracts|pageimages|info&inprop=url&exintro=1&explaintext=1&pithumbsize=240&redirects=1&titles=${encodeURIComponent(title)}`;
+    
+    const res = await fetch(searchUrl, { signal });
+    if (!res.ok) return null;
+    
+    const data = await res.json();
+    const pages = data.query?.pages;
+    if (!pages) return null;
+
+    const pageId = Object.keys(pages)[0];
+    if (!pageId || pageId === '-1') return null;
+
+    const page = pages[pageId];
+    return {
+      title: page.title || title,
+      description: '',
+      extract: page.extract || 'No extract available.',
+      thumbnail: page.thumbnail?.source || null,
+      lang: lang.toUpperCase(),
+      pageUrl: page.fullurl || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title)}`
+    };
+  }
+
+  /**
+   * Fetch summary from Wikipedia REST API with in-memory caching & search fallback
+   */
+  async function fetchSummary(lang, title) {
+    const cacheKey = `${lang}:${title.toLowerCase()}`;
+    if (summaryCache.has(cacheKey)) {
+      return summaryCache.get(cacheKey);
+    }
+
+    if (currentAbortController) {
+      currentAbortController.abort();
+    }
+    currentAbortController = new AbortController();
+    const signal = currentAbortController.signal;
+
+    const endpoint = `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}`;
+
+    try {
+      const response = await fetch(endpoint, {
+        signal,
+        headers: {
+          'Accept': 'application/json',
+          'Api-User-Agent': 'WikiHoverCards/1.0 (AI Chat Extension; https://github.com/WikiHover)'
+        }
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        const result = {
+          title: data.titles?.normalized || data.title || title,
+          description: data.description || '',
+          extract: data.extract || data.description || 'No extract available.',
+          thumbnail: data.thumbnail?.source || null,
+          lang: lang.toUpperCase(),
+          pageUrl: data.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title)}`
+        };
+
+        // LRU Cache eviction if oversized
+        if (summaryCache.size >= CACHE_MAX_SIZE) {
+          const firstKey = summaryCache.keys().next().value;
+          summaryCache.delete(firstKey);
+        }
+        summaryCache.set(cacheKey, result);
+        return result;
+      }
+
+      // If REST summary 404, try MediaWiki API fallback
+      const fallbackResult = await searchWikipediaFallback(lang, title, signal);
+      if (fallbackResult) {
+        summaryCache.set(cacheKey, fallbackResult);
+        return fallbackResult;
+      }
+
+      throw new Error('Article not found on Wikipedia');
+    } catch (err) {
+      if (err.name === 'AbortError') return null;
+      throw err;
+    }
+  }
+
+  /**
+   * Position the hovercard relative to the target anchor or virtual selection rect
+   */
+  function positionCard(target) {
+    if (!cardElement || !target) return;
+
+    const rect = (typeof target.getBoundingClientRect === 'function') 
+      ? target.getBoundingClientRect() 
+      : target;
+
+    const cardWidth = 340;
+    const margin = 12;
+
+    let top = rect.bottom + window.scrollY + 8;
+    let left = rect.left + window.scrollX + (rect.width / 2) - (cardWidth / 2);
+
+    // Clamp horizontal position within viewport
+    const minLeft = window.scrollX + margin;
+    const maxLeft = window.scrollX + document.documentElement.clientWidth - cardWidth - margin;
+    left = Math.max(minLeft, Math.min(left, maxLeft));
+
+    // Check vertical space
+    const cardHeight = cardElement.offsetHeight || 220;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+
+    if (spaceBelow < cardHeight + 20 && spaceAbove > spaceBelow) {
+      top = rect.top + window.scrollY - cardHeight - 8;
+      cardElement.classList.add('wikihover-placement-top');
+      cardElement.classList.remove('wikihover-placement-bottom');
+    } else {
+      cardElement.classList.add('wikihover-placement-bottom');
+      cardElement.classList.remove('wikihover-placement-top');
+    }
+
+    cardElement.style.top = `${Math.round(top)}px`;
+    cardElement.style.left = `${Math.round(left)}px`;
+  }
+
+  /**
+   * Render loading skeleton state
+   */
+  function renderSkeleton(parsed) {
+    const card = getOrCreateCard();
+    card.classList.toggle('wikihover-dark', isDarkMode());
+    card.innerHTML = `
+      <div class="wikihover-inner">
+        <div class="wikihover-header">
+          <div class="wikihover-badge">${escapeHtml(parsed.lang.toUpperCase())}</div>
+          <div class="wikihover-skeleton wikihover-skeleton-title"></div>
+        </div>
+        <div class="wikihover-skeleton wikihover-skeleton-desc"></div>
+        <div class="wikihover-skeleton wikihover-skeleton-text"></div>
+        <div class="wikihover-skeleton wikihover-skeleton-text" style="width: 85%;"></div>
+      </div>
+    `;
+    card.classList.add('wikihover-visible');
+    positionCard(activeAnchor);
+  }
+
+  /**
+   * Render content card
+   */
+  function renderCard(data) {
+    const card = getOrCreateCard();
+    card.classList.toggle('wikihover-dark', isDarkMode());
+
+    const hasThumb = Boolean(data.thumbnail);
+
+    card.innerHTML = `
+      <div class="wikihover-inner">
+        <div class="wikihover-header-row ${hasThumb ? 'has-thumbnail' : ''}">
+          ${hasThumb ? `
+            <div class="wikihover-thumb-wrapper">
+              <img src="${escapeHtml(data.thumbnail)}" alt="${escapeHtml(data.title)}" class="wikihover-thumb" loading="lazy" />
+            </div>
+          ` : ''}
+          <div class="wikihover-title-block">
+            <div class="wikihover-top-meta">
+              <span class="wikihover-badge">${escapeHtml(data.lang)}</span>
+              <span class="wikihover-source">Wikipedia</span>
+            </div>
+            <h4 class="wikihover-title">${escapeHtml(data.title)}</h4>
+            ${data.description ? `<div class="wikihover-subtitle">${escapeHtml(data.description)}</div>` : ''}
+          </div>
+        </div>
+
+        <div class="wikihover-body">
+          <p class="wikihover-extract">${escapeHtml(data.extract)}</p>
+        </div>
+
+        <div class="wikihover-footer">
+          <a href="${escapeHtml(data.pageUrl)}" target="_blank" rel="noopener noreferrer" class="wikihover-btn">
+            <span>Read full article</span>
+            <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
+              <path fill-rule="evenodd" d="M5.22 14.78a.75.75 0 001.06 0l7.22-7.22v5.69a.75.75 0 001.5 0v-7.5a.75.75 0 00-.75-.75h-7.5a.75.75 0 000 1.5h5.69l-7.22 7.22a.75.75 0 000 1.06z" clip-rule="evenodd" />
+            </svg>
+          </a>
+        </div>
+      </div>
+    `;
+
+    card.classList.add('wikihover-visible');
+    positionCard(activeAnchor);
+  }
+
+  /**
+   * Render error state
+   */
+  function renderError(parsed, message) {
+    const card = getOrCreateCard();
+    card.classList.toggle('wikihover-dark', isDarkMode());
+    card.innerHTML = `
+      <div class="wikihover-inner wikihover-error-state">
+        <div class="wikihover-top-meta">
+          <span class="wikihover-badge">${escapeHtml(parsed.lang.toUpperCase())}</span>
+          <span class="wikihover-source">Wikipedia</span>
+        </div>
+        <h4 class="wikihover-title">${escapeHtml(parsed.title)}</h4>
+        <p class="wikihover-extract wikihover-error-text">${escapeHtml(message || 'Could not load summary.')}</p>
+        <div class="wikihover-footer">
+          <a href="${escapeHtml(parsed.canonicalUrl)}" target="_blank" rel="noopener noreferrer" class="wikihover-btn">
+            <span>Open Wikipedia</span>
+            <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
+              <path fill-rule="evenodd" d="M5.22 14.78a.75.75 0 001.06 0l7.22-7.22v5.69a.75.75 0 001.5 0v-7.5a.75.75 0 000 1.5h5.69l-7.22 7.22a.75.75 0 000 1.06z" clip-rule="evenodd" />
+            </svg>
+          </a>
+        </div>
+      </div>
+    `;
+    card.classList.add('wikihover-visible');
+    positionCard(activeAnchor);
+  }
+
+  /**
+   * Hide and cleanup card
+   */
+  function hideCard() {
+    if (isMouseOverCard || isMouseOverSelectionBtn) return;
+
+    if (cardElement) {
+      cardElement.classList.remove('wikihover-visible');
+    }
+    activeAnchor = null;
+    if (currentAbortController) {
+      currentAbortController.abort();
+      currentAbortController = null;
+    }
+  }
+
+  function scheduleHide() {
+    clearTimeout(hoverTimeout);
+    clearTimeout(hideTimeout);
+    hideTimeout = setTimeout(() => {
+      hideCard();
+    }, HIDE_DELAY);
+  }
+
+  function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  /**
+   * Apply decorative class to Wikipedia anchors and search citation pills inside chat messages
+   */
+  function enhanceWikiAnchors(root = document) {
+    const anchors = root.querySelectorAll('a[href*="wikipedia.org"]:not(.wikihover-enhanced), [data-url*="wikipedia.org"]:not(.wikihover-enhanced)');
+    anchors.forEach(a => {
+      if (a.closest('#wikihover-card') || a.closest('#wikihover-selection-btn')) return;
+      a.classList.add('wikihover-enhanced');
+      if (!a.title) {
+        a.title = 'Wikipedia preview on hover';
+      }
+    });
+  }
+
+  /**
+   * Event Handlers for Link Hover
+   */
+  document.addEventListener('mouseover', (event) => {
+    const result = getWikipediaAnchor(event.target);
+    if (!result) return;
+
+    const { anchor, parsed } = result;
+
+    // If mouse is already on this anchor or moving across child spans/bold tags, don't reset!
+    if (activeAnchor === anchor) {
+      clearTimeout(hideTimeout);
+      return;
+    }
+
+    clearTimeout(hideTimeout);
+    clearTimeout(hoverTimeout);
+    activeAnchor = anchor;
+    hideSelectionBtn();
+
+    hoverTimeout = setTimeout(async () => {
+      if (activeAnchor !== anchor) return;
+
+      renderSkeleton(parsed);
+
+      try {
+        const summary = await fetchSummary(parsed.lang, parsed.title);
+        if (summary && activeAnchor === anchor) {
+          renderCard(summary);
+        }
+      } catch (err) {
+        if (activeAnchor === anchor) {
+          renderError(parsed, err.message);
+        }
+      }
+    }, HOVER_DELAY);
+  }, { passive: true });
+
+  document.addEventListener('mouseout', (event) => {
+    const result = getWikipediaAnchor(event.target);
+    if (!result) return;
+
+    // Check if mouse moved into another element inside the same anchor
+    if (event.relatedTarget && result.anchor.contains(event.relatedTarget)) {
+      return;
+    }
+
+    scheduleHide();
+  }, { passive: true });
+
+  /**
+   * Smart Selection Handler (Double-Click / Text Selection)
+   */
+  document.addEventListener('mouseup', (event) => {
+    // Ignore clicks inside the card or on the selection button
+    if (event.target.closest('#wikihover-card') || event.target.closest('#wikihover-selection-btn')) {
+      return;
+    }
+
+    setTimeout(() => {
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed) {
+        hideSelectionBtn();
+        return;
+      }
+
+      const text = selection.toString().trim();
+      // Only show for 2 to 60 characters (1 to 5 words), avoiding huge multi-paragraph selections
+      if (text.length >= 2 && text.length <= 60 && !/[\n\r]/.test(text)) {
+        // Ensure not inside inputs or editable fields
+        const anchorNode = selection.anchorNode;
+        const parentElem = anchorNode && (anchorNode.nodeType === 1 ? anchorNode : anchorNode.parentElement);
+        if (parentElem && (parentElem.tagName === 'INPUT' || parentElem.tagName === 'TEXTAREA' || parentElem.isContentEditable)) {
+          hideSelectionBtn();
+          return;
+        }
+
+        const range = selection.getRangeAt(0);
+        const rect = range.getBoundingClientRect();
+        if (rect && rect.width > 0) {
+          showSelectionBtn(rect, text);
+        }
+      } else {
+        hideSelectionBtn();
+      }
+    }, 20);
+  });
+
+  // Hide selection button when clicking outside
+  document.addEventListener('mousedown', (event) => {
+    if (!event.target.closest('#wikihover-selection-btn') && !event.target.closest('#wikihover-card')) {
+      hideSelectionBtn();
+    }
+  });
+
+  // Close on Escape or Window resize
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      isMouseOverCard = false;
+      isMouseOverSelectionBtn = false;
+      hideCard();
+      hideSelectionBtn();
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    if (activeAnchor) positionCard(activeAnchor);
+    hideSelectionBtn();
+  }, { passive: true });
+
+  // DOM MutationObserver to tag incoming stream messages
+  const observer = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      if (mutation.addedNodes.length > 0) {
+        enhanceWikiAnchors(document);
+        break;
+      }
+    }
+  });
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true
+  });
+
+  // Initial pass
+  enhanceWikiAnchors(document);
+})();
