@@ -130,15 +130,51 @@
     if (!text) return 'en';
     const sec = (userSettings.secondaryLang || 'ru').toLowerCase();
 
+    // kirillica
     if (/[\u0400-\u04FF]/i.test(text)) {
       return (sec === 'ru' || sec === 'uk') ? sec : 'ru';
     }
+    // kitaiskiy
     if (/[\u4E00-\u9FFF]/i.test(text)) return 'zh';
+    // yaponskiy
     if (/[\u3040-\u30FF]/i.test(text)) return 'ja';
+    // koreyskiy
     if (/[\uAC00-\uD7AF]/i.test(text)) return 'ko';
     
-    // latinica idet v en wiki
+    // evropeiskie diakritiki
+    if (/[äöüß]/i.test(text)) return 'de';
+    if (/[éàèùâêîôûëïüç]/i.test(text)) return 'fr';
+    if (/[áéíóúüñ¿¡]/i.test(text)) return 'es';
+    if (/[ąćęłńóśźż]/i.test(text)) return 'pl';
+    if (/[àèéìíîòóùú]/i.test(text)) return 'it';
+
+    // po defoltu latinica idet v en
     return 'en';
+  }
+
+  // generim spisok knopok yazykov dlya perekluchalki (EN vsegda pervyi + secondaryLang)
+  function renderLanguageSwitcherHtml(currentLang, title) {
+    const primaryLang = 'en';
+    const secondaryLang = (userSettings.secondaryLang || 'ru').toLowerCase();
+    const cur = (currentLang || primaryLang).toLowerCase();
+
+    const langs = [primaryLang];
+    if (secondaryLang !== primaryLang) {
+      langs.push(secondaryLang);
+    }
+    if (!langs.includes(cur)) {
+      langs.push(cur);
+    }
+
+    return `
+      <div class="wikihover-lang-switcher" data-current-lang="${cur}" data-current-title="${escapeHtml(title)}">
+        ${langs.map(l => `
+          <button type="button" class="wikihover-lang-btn ${cur === l ? 'active' : ''}" data-target-lang="${l}">
+            ${l.toUpperCase()}
+          </button>
+        `).join('')}
+      </div>
+    `;
   }
 
   // tashem mezh-yazykovuyu ssylku iz wiki api
@@ -779,7 +815,6 @@
     card.classList.toggle('wikihover-dark', isDarkMode());
 
     const hasThumb = Boolean(data.thumbnail);
-    const secLang = (userSettings.secondaryLang || 'ru').toLowerCase();
     const currentCardLang = (data.lang || 'en').toLowerCase();
 
     card.innerHTML = `
@@ -797,10 +832,7 @@
           ` : ''}
           <div class="wikihover-title-block">
             <div class="wikihover-top-meta">
-              <div class="wikihover-lang-switcher" data-current-lang="${currentCardLang}" data-current-title="${escapeHtml(data.title)}">
-                <button type="button" class="wikihover-lang-btn ${currentCardLang === 'en' ? 'active' : ''}" data-target-lang="en">EN</button>
-                <button type="button" class="wikihover-lang-btn ${currentCardLang === secLang ? 'active' : ''}" data-target-lang="${secLang}">${secLang.toUpperCase()}</button>
-              </div>
+              ${renderLanguageSwitcherHtml(currentCardLang, data.title)}
               <span class="wikihover-source">Wikipedia</span>
             </div>
             <h4 class="wikihover-title">${escapeHtml(data.title)}</h4>
@@ -832,9 +864,7 @@
     const card = getOrCreateCard();
     card.classList.toggle('wikihover-dark', isDarkMode());
 
-    const secLang = (userSettings.secondaryLang || 'ru').toLowerCase();
     const currentCardLang = (parsed.lang || 'en').toLowerCase();
-
     const isRu = currentCardLang === 'ru';
     const defaultMsg = isRu ? 'Энциклопедическая статья не найдена.' : 'No encyclopedia article found.';
     const buttonText = isRu ? 'Открыть Википедию' : 'Open Wikipedia';
@@ -847,10 +877,7 @@
           </svg>
         </button>
         <div class="wikihover-top-meta">
-          <div class="wikihover-lang-switcher" data-current-lang="${currentCardLang}" data-current-title="${escapeHtml(parsed.title)}">
-            <button type="button" class="wikihover-lang-btn ${currentCardLang === 'en' ? 'active' : ''}" data-target-lang="en">EN</button>
-            <button type="button" class="wikihover-lang-btn ${currentCardLang === secLang ? 'active' : ''}" data-target-lang="${secLang}">${secLang.toUpperCase()}</button>
-          </div>
+          ${renderLanguageSwitcherHtml(currentCardLang, parsed.title)}
           <span class="wikihover-source">Wikipedia</span>
         </div>
         <h4 class="wikihover-title">${escapeHtml(parsed.title)}</h4>
@@ -865,6 +892,7 @@
         </div>
       </div>
     `;
+
     card.classList.add('wikihover-visible');
     positionCard(activeAnchor);
   }
