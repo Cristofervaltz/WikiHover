@@ -9,7 +9,7 @@
   // default nastroiki usera
   const DEFAULT_SETTINGS = {
     triggerMode: 'hover_btn', // 'hover_btn' | 'instant_card' | 'shift_hover' | 'links_only'
-    secondaryLang: 'ru',      // vtoroy yazyk na vybor (en vsegda pervyi)
+    activeLanguages: ['en', 'ru'], // spisok vybrannyh yazykov
     theme: 'auto',             // 'auto' | 'dark' | 'light'
     blacklistedDomains: []     // spisok zapreshennyh saitov
   };
@@ -128,43 +128,44 @@
   // avto-opredelenie yazyka teksta
   function detectTextLanguage(text) {
     if (!text) return 'en';
-    const sec = (userSettings.secondaryLang || 'ru').toLowerCase();
+    const active = userSettings.activeLanguages || ['en', 'ru'];
 
     // kirillica
     if (/[\u0400-\u04FF]/i.test(text)) {
-      return (sec === 'ru' || sec === 'uk') ? sec : 'ru';
+      if (/[єіїґ]/i.test(text) && active.includes('uk')) return 'uk';
+      if (active.includes('ru')) return 'ru';
+      if (active.includes('uk')) return 'uk';
+      return 'ru';
     }
     // kitaiskiy
-    if (/[\u4E00-\u9FFF]/i.test(text)) return 'zh';
+    if (/[\u4E00-\u9FFF]/i.test(text)) return active.includes('zh') ? 'zh' : 'en';
     // yaponskiy
-    if (/[\u3040-\u30FF]/i.test(text)) return 'ja';
+    if (/[\u3040-\u30FF]/i.test(text)) return active.includes('ja') ? 'ja' : 'en';
     // koreyskiy
-    if (/[\uAC00-\uD7AF]/i.test(text)) return 'ko';
+    if (/[\uAC00-\uD7AF]/i.test(text)) return active.includes('ko') ? 'ko' : 'en';
     
     // evropeiskie diakritiki
-    if (/[äöüß]/i.test(text)) return 'de';
-    if (/[éàèùâêîôûëïüç]/i.test(text)) return 'fr';
-    if (/[áéíóúüñ¿¡]/i.test(text)) return 'es';
-    if (/[ąćęłńóśźż]/i.test(text)) return 'pl';
-    if (/[àèéìíîòóùú]/i.test(text)) return 'it';
+    if (/[äöüß]/i.test(text) && active.includes('de')) return 'de';
+    if (/[éàèùâêîôûëïüç]/i.test(text) && active.includes('fr')) return 'fr';
+    if (/[áéíóúüñ¿¡]/i.test(text) && active.includes('es')) return 'es';
+    if (/[ąćęłńóśźż]/i.test(text) && active.includes('pl')) return 'pl';
+    if (/[àèéìíîòóùú]/i.test(text) && active.includes('it')) return 'it';
+    if (/[çğışöü]/i.test(text) && active.includes('tr')) return 'tr';
+    if (/[ãõáéíóúâêôç]/i.test(text) && active.includes('pt')) return 'pt';
 
     // po defoltu latinica idet v en
     return 'en';
   }
 
-  // generim spisok knopok yazykov dlya perekluchalki (EN vsegda pervyi + secondaryLang)
+  // generim spisok knopok yazykov (STROGO to chto vybral yuzer v nastroykah)
   function renderLanguageSwitcherHtml(currentLang, title) {
-    const primaryLang = 'en';
-    const secondaryLang = (userSettings.secondaryLang || 'ru').toLowerCase();
-    const cur = (currentLang || primaryLang).toLowerCase();
-
-    const langs = [primaryLang];
-    if (secondaryLang !== primaryLang) {
-      langs.push(secondaryLang);
+    let list = userSettings.activeLanguages;
+    if (!Array.isArray(list) || list.length === 0) {
+      list = ['en', 'ru'];
     }
-    if (!langs.includes(cur)) {
-      langs.push(cur);
-    }
+    // en vsegda pervyi
+    const langs = ['en', ...list.filter(l => l.toLowerCase() !== 'en')];
+    const cur = (currentLang || 'en').toLowerCase();
 
     return `
       <div class="wikihover-lang-switcher" data-current-lang="${cur}" data-current-title="${escapeHtml(title)}">
@@ -456,10 +457,26 @@
         renderSkeleton({ lang: targetLang, title: currentTitle });
 
         try {
+          // 1. pryamaya interwiki ssylka iz tekushey statyi
           let targetTitle = await fetchInterlanguageArticle(currentLang, currentTitle, targetLang);
+          
+          // 2. esli mezhdu yazykami net pryamoi svyazi - perevodim cherez EN kak hub
+          if (!targetTitle && currentLang !== 'en') {
+            const enTitle = await fetchInterlanguageArticle(currentLang, currentTitle, 'en');
+            if (enTitle) {
+              if (targetLang === 'en') {
+                targetTitle = enTitle;
+              } else {
+                targetTitle = await fetchInterlanguageArticle('en', enTitle, targetLang);
+              }
+            }
+          }
+
+          // 3. fallback na ishodnyi vydelennyi tekst
           if (!targetTitle) {
             targetTitle = currentSelectionText || currentTitle;
           }
+
           const summary = await fetchSummary(targetLang, targetTitle);
           if (summary) {
             renderCard(summary);

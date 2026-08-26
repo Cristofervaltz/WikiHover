@@ -3,10 +3,24 @@
  * upravlyaem nastroykami cherez chrome.storage.sync
  */
 
-// default nastroiki
+const AVAILABLE_LANGS = [
+  { code: 'en', label: 'EN', name: 'English', locked: true },
+  { code: 'ru', label: 'RU', name: 'Russian' },
+  { code: 'de', label: 'DE', name: 'German' },
+  { code: 'fr', label: 'FR', name: 'French' },
+  { code: 'es', label: 'ES', name: 'Spanish' },
+  { code: 'zh', label: 'ZH', name: 'Chinese' },
+  { code: 'ja', label: 'JA', name: 'Japanese' },
+  { code: 'uk', label: 'UK', name: 'Ukrainian' },
+  { code: 'it', label: 'IT', name: 'Italian' },
+  { code: 'pt', label: 'PT', name: 'Portuguese' },
+  { code: 'pl', label: 'PL', name: 'Polish' },
+  { code: 'tr', label: 'TR', name: 'Turkish' }
+];
+
 const DEFAULT_SETTINGS = {
   triggerMode: 'hover_btn', // 'hover_btn' | 'instant_card' | 'shift_hover' | 'links_only'
-  secondaryLang: 'ru',      // 'ru' | 'de' | 'fr' | 'es' | 'zh' | 'ja' | 'uk' | 'it' | 'pt' | 'pl' | 'tr'
+  activeLanguages: ['en', 'ru'], // spisok aktivnyh yazykov
   theme: 'auto',             // 'auto' | 'dark' | 'light'
   blacklistedDomains: []     // saity gde nado vykluchit
 };
@@ -25,24 +39,73 @@ async function loadSettings() {
   return new Promise((resolve) => {
     chrome.storage.sync.get(DEFAULT_SETTINGS, (stored) => {
       currentSettings = { ...DEFAULT_SETTINGS, ...stored };
+      if (!Array.isArray(currentSettings.activeLanguages) || currentSettings.activeLanguages.length === 0) {
+        currentSettings.activeLanguages = ['en', 'ru'];
+      }
+      if (!currentSettings.activeLanguages.includes('en')) {
+        currentSettings.activeLanguages.unshift('en');
+      }
       applySettingsToUI();
       resolve();
     });
   });
 }
 
-// raskidyvaem znacheniya po knopkam i radio
+// raskidyvaem znacheniya po knopkam i chips
 function applySettingsToUI() {
   // 1. radio mode
   const radio = document.querySelector(`input[name="triggerMode"][value="${currentSettings.triggerMode}"]`);
   if (radio) radio.checked = true;
 
-  // 2. selecty
-  document.getElementById('secondary-lang-select').value = currentSettings.secondaryLang || 'ru';
+  // 2. renderim setku yazykov
+  renderLanguageChips();
+
+  // 3. tema
   document.getElementById('theme-select').value = currentSettings.theme || 'auto';
 
-  // 3. renderim spisok blacklist
+  // 4. renderim spisok blacklist
   renderBlacklist();
+}
+
+// renderim chips dlya vybora yazykov
+function renderLanguageChips() {
+  const container = document.getElementById('lang-chips-grid');
+  container.innerHTML = '';
+
+  const activeSet = new Set(currentSettings.activeLanguages || ['en', 'ru']);
+  activeSet.add('en'); // en vsegda aktivny
+
+  AVAILABLE_LANGS.forEach(lang => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const isActive = activeSet.has(lang.code);
+    btn.className = `lang-chip ${isActive ? 'active' : ''} ${lang.locked ? 'locked' : ''}`;
+    btn.setAttribute('data-lang', lang.code);
+    btn.title = lang.name;
+
+    btn.innerHTML = `
+      <span class="lang-chip-check">${isActive ? '✓' : '+'}</span>
+      <span>${lang.label}</span>
+    `;
+
+    if (!lang.locked) {
+      btn.addEventListener('click', () => {
+        if (activeSet.has(lang.code)) {
+          activeSet.delete(lang.code);
+        } else {
+          activeSet.add(lang.code);
+        }
+        currentSettings.activeLanguages = Array.from(activeSet);
+        if (!currentSettings.activeLanguages.includes('en')) {
+          currentSettings.activeLanguages.unshift('en');
+        }
+        renderLanguageChips();
+        saveSettings();
+      });
+    }
+
+    container.appendChild(btn);
+  });
 }
 
 // risuem blacklist domeny
@@ -73,12 +136,6 @@ function attachEventListeners() {
       currentSettings.triggerMode = e.target.value;
       saveSettings();
     }
-  });
-
-  // vibor vtorogo yazyka
-  document.getElementById('secondary-lang-select').addEventListener('change', (e) => {
-    currentSettings.secondaryLang = e.target.value;
-    saveSettings();
   });
 
   // vibor temy

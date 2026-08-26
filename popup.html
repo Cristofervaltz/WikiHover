@@ -60,28 +60,17 @@
         </div>
       </section>
 
-      <!-- Languages & Theme Grid -->
-      <section class="setting-section grid-2">
-        <div class="form-control">
-          <label class="control-label" for="secondary-lang-select">Secondary Language</label>
-          <div class="select-wrapper">
-            <select id="secondary-lang-select" class="custom-select">
-              <option value="ru">Russian (RU)</option>
-              <option value="de">German (DE)</option>
-              <option value="fr">French (FR)</option>
-              <option value="es">Spanish (ES)</option>
-              <option value="zh">Chinese (ZH)</option>
-              <option value="ja">Japanese (JA)</option>
-              <option value="uk">Ukrainian (UK)</option>
-              <option value="it">Italian (IT)</option>
-              <option value="pt">Portuguese (PT)</option>
-              <option value="pl">Polish (PL)</option>
-              <option value="tr">Turkish (TR)</option>
-            </select>
-          </div>
-          <span class="field-hint">English (EN) is always primary</span>
+      <!-- Active Languages Selection (Multi-select) -->
+      <section class="setting-section">
+        <div class="section-title-row">
+          <label class="section-title">Active Languages</label>
+          <span class="field-hint">Click to enable/disable</span>
         </div>
+        <div class="lang-chips-grid" id="lang-chips-grid"></div>
+      </section>
 
+      <!-- Theme Selector -->
+      <section class="setting-section">
         <div class="form-control">
           <label class="control-label" for="theme-select">Theme</label>
           <div class="select-wrapper">
