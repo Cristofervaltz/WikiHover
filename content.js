@@ -825,7 +825,10 @@
           </svg>
         </button>
         <div class="wikihover-top-meta">
-          <span class="wikihover-badge">${escapeHtml(parsed.lang.toUpperCase())}</span>
+          <div class="wikihover-lang-switcher" data-current-lang="${(parsed.lang || 'en').toLowerCase()}" data-current-title="${escapeHtml(parsed.title)}">
+            <button type="button" class="wikihover-lang-btn ${(parsed.lang || '').toLowerCase() === 'en' ? 'active' : ''}" data-target-lang="en">EN</button>
+            <button type="button" class="wikihover-lang-btn ${(parsed.lang || '').toLowerCase() === 'ru' ? 'active' : ''}" data-target-lang="ru">RU</button>
+          </div>
           <span class="wikihover-source">Wikipedia</span>
         </div>
         <h4 class="wikihover-title">${escapeHtml(parsed.title)}</h4>
