@@ -8,8 +8,8 @@
 
   // Config & Cache
   const HOVER_DELAY = 120; // Snappy hover activation
-  const HIDE_DELAY = 180;  // Dismiss buffer
-  const CACHE_MAX_SIZE = 300;
+  const HIDE_DELAY = 450;  // Generous dismiss grace buffer
+  const CACHE_MAX_SIZE = 350;
   const summaryCache = new Map();
 
   let activeAnchor = null;
@@ -20,6 +20,7 @@
   let currentAbortController = null;
   let isMouseOverCard = false;
   let isMouseOverSelectionBtn = false;
+  let isCardSticky = false;
   let currentSelectionText = '';
   let currentSelectionRect = null;
 
@@ -51,14 +52,68 @@
     // Japanese -> Japanese Wikipedia
     if (/[\u3040-\u30FF]/i.test(text)) return 'ja';
     
-    // Default to browser language if it's one of major wikis, else English
+    // Default to browser language if supported, else English
     const navLang = (navigator.language || 'en').slice(0, 2).toLowerCase();
     return ['de', 'fr', 'es', 'it', 'uk', 'pl', 'pt', 'ru'].includes(navLang) ? navLang : 'en';
   }
 
   /**
+   * Generate nominative / dictionary root candidates for inflected words (Russian & English)
+   */
+  function generateMorphologyCandidates(term, lang) {
+    const candidates = [];
+    const t = term.trim();
+    if (!t) return candidates;
+
+    if (lang === 'ru') {
+      const words = t.split(/\s+/);
+      
+      // Handle single word inflection
+      if (words.length === 1) {
+        const w = t.toLowerCase();
+        const endings = [
+          'ами', 'ями', 'ому', 'ему', 'ого', 'его', 'ыми', 'ими', 'ость', 'ости', 'остью',
+          'ей', 'ов', 'ев', 'ом', 'ем', 'ам', 'ям', 'ах', 'ях', 'ой', 'ей', 'ую', 'юю', 'ым', 'им',
+          'ы', 'и', 'а', 'я', 'у', 'ю', 'е', 'о'
+        ];
+
+        for (const end of endings) {
+          if (w.endsWith(end) && w.length > end.length + 2) {
+            const stem = w.slice(0, -end.length);
+            candidates.push(stem);
+            candidates.push(stem + 'а');
+            candidates.push(stem + 'я');
+            candidates.push(stem + 'ь');
+            candidates.push(stem + 'о');
+            candidates.push(stem + 'е');
+            candidates.push(stem + 'й');
+            candidates.push(stem + 'ый');
+            candidates.push(stem + 'ий');
+            candidates.push(stem + 'ость');
+            break;
+          }
+        }
+      }
+    } else if (lang === 'en') {
+      const w = t.toLowerCase();
+      if (w.endsWith('ies') && w.length > 4) candidates.push(w.slice(0, -3) + 'y');
+      if (w.endsWith('es') && w.length > 3) candidates.push(w.slice(0, -2));
+      if (w.endsWith('s') && w.length > 2) candidates.push(w.slice(0, -1));
+      if (w.endsWith('ing') && w.length > 4) {
+        candidates.push(w.slice(0, -3));
+        candidates.push(w.slice(0, -3) + 'e');
+      }
+      if (w.endsWith('ed') && w.length > 3) {
+        candidates.push(w.slice(0, -2));
+        candidates.push(w.slice(0, -1));
+      }
+    }
+
+    return candidates;
+  }
+
+  /**
    * Clean trailing punctuation and symbols from Wikipedia title
-   * Removes arrows (↗, →), colons (:), brackets, quotes, and punctuation
    */
   function cleanWikipediaTitle(rawTitle) {
     let title = safeDecode(rawTitle).trim();
@@ -66,7 +121,7 @@
     // Strip section anchors or query parameters (e.g. Article#Section -> Article)
     title = title.split('#')[0].split('?')[0];
 
-    // Remove leading and trailing quotes or brackets
+    // Remove leading and trailing quotes, brackets or colons
     title = title.replace(/^[«"'\(\[\{]+|[»"'\)\]\}]+$/g, '').trim();
 
     // Remove any trailing non-alphanumeric / non-letter characters (arrows, colons, dots, quotes, etc.)
@@ -85,11 +140,6 @@
 
   /**
    * Parse Wikipedia URL to extract language and page title
-   * Supports:
-   * - https://ru.wikipedia.org/wiki/Article_Title
-   * - https://en.m.wikipedia.org/wiki/Article_Title
-   * - https://ru.wikipedia.org/w/index.php?title=Article_Title
-   * - Redirect URLs (ChatGPT/Bing/Google outgoing wrappers: ?url=https%3A%2F%2F...)
    */
   function parseWikipediaUrl(urlStr) {
     if (!urlStr) return null;
@@ -155,7 +205,7 @@
     // NEVER trigger hover events for elements inside the hovercard or selection button!
     if (target.closest('#wikihover-card') || target.closest('#wikihover-selection-btn')) return null;
 
-    // Check standard <a> tags or elements with data-url / data-href attributes (ChatGPT search citations)
+    // Check standard <a> tags or elements with data-url / data-href attributes
     const element = target.closest('a[href*="wikipedia.org"], [data-url*="wikipedia.org"], [data-href*="wikipedia.org"], a[href*="url="], a[href*="target="]');
     if (!element) return null;
 
@@ -191,7 +241,19 @@
 
     cardElement.addEventListener('mouseleave', () => {
       isMouseOverCard = false;
-      scheduleHide();
+      if (!isCardSticky) {
+        scheduleHide();
+      }
+    });
+
+    // Delegate click on close button
+    cardElement.addEventListener('click', (e) => {
+      if (e.target.closest('.wikihover-close-btn')) {
+        e.preventDefault();
+        e.stopPropagation();
+        isCardSticky = false;
+        hideCard();
+      }
     });
 
     document.body.appendChild(cardElement);
@@ -241,6 +303,9 @@
         title: cleanTitle,
         canonicalUrl: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(cleanTitle.replace(/ /g, '_'))}`
       };
+
+      // Set STICKY mode so the card won't close on accidental mouse movement
+      isCardSticky = true;
 
       // Create a virtual anchor target at the selection rect
       const virtualTarget = {
@@ -335,34 +400,36 @@
   }
 
   /**
-   * Fallback search if direct summary fails (e.g. casing/redirect quirks)
+   * Fetch single article summary by exact title
    */
-  async function searchWikipediaFallback(lang, title, signal) {
-    const searchUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&prop=extracts|pageimages|info&inprop=url&exintro=1&explaintext=1&pithumbsize=240&redirects=1&titles=${encodeURIComponent(title)}`;
-    
-    const res = await fetch(searchUrl, { signal });
-    if (!res.ok) return null;
-    
-    const data = await res.json();
-    const pages = data.query?.pages;
-    if (!pages) return null;
+  async function fetchSummaryDirect(lang, title, signal) {
+    const endpoint = `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}`;
+    const response = await fetch(endpoint, {
+      signal,
+      headers: {
+        'Accept': 'application/json',
+        'Api-User-Agent': 'WikiHoverCards/1.1 (AI Chat Extension; https://github.com/Cristofervaltz/WikiHover)'
+      }
+    });
 
-    const pageId = Object.keys(pages)[0];
-    if (!pageId || pageId === '-1') return null;
-
-    const page = pages[pageId];
+    if (!response.ok) return null;
+    const data = await response.json();
     return {
-      title: page.title || title,
-      description: '',
-      extract: page.extract || 'No extract available.',
-      thumbnail: page.thumbnail?.source || null,
+      title: data.titles?.normalized || data.title || title,
+      description: data.description || '',
+      extract: data.extract || data.description || 'No extract available.',
+      thumbnail: data.thumbnail?.source || null,
       lang: lang.toUpperCase(),
-      pageUrl: page.fullurl || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title)}`
+      pageUrl: data.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title)}`
     };
   }
 
   /**
-   * Fetch summary from Wikipedia REST API with in-memory caching & search fallback
+   * Intelligent Multi-Tier Fetcher:
+   * 1. Direct Summary
+   * 2. OpenSearch (auto-complete / stemming)
+   * 3. CirrusSearch (morphology & fulltext query)
+   * 4. Lemmatization candidate search (for Russian/English inflections)
    */
   async function fetchSummary(lang, title) {
     const cacheKey = `${lang}:${title.toLowerCase()}`;
@@ -376,49 +443,74 @@
     currentAbortController = new AbortController();
     const signal = currentAbortController.signal;
 
-    const endpoint = `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}`;
-
     try {
-      const response = await fetch(endpoint, {
-        signal,
-        headers: {
-          'Accept': 'application/json',
-          'Api-User-Agent': 'WikiHoverCards/1.0 (AI Chat Extension; https://github.com/WikiHover)'
-        }
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        const result = {
-          title: data.titles?.normalized || data.title || title,
-          description: data.description || '',
-          extract: data.extract || data.description || 'No extract available.',
-          thumbnail: data.thumbnail?.source || null,
-          lang: lang.toUpperCase(),
-          pageUrl: data.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title)}`
-        };
-
-        // LRU Cache eviction if oversized
-        if (summaryCache.size >= CACHE_MAX_SIZE) {
-          const firstKey = summaryCache.keys().next().value;
-          summaryCache.delete(firstKey);
-        }
-        summaryCache.set(cacheKey, result);
+      // 1. Direct Lookup
+      let result = await fetchSummaryDirect(lang, title, signal);
+      if (result) {
+        cacheResult(cacheKey, result);
         return result;
       }
 
-      // If REST summary 404, try MediaWiki API fallback
-      const fallbackResult = await searchWikipediaFallback(lang, title, signal);
-      if (fallbackResult) {
-        summaryCache.set(cacheKey, fallbackResult);
-        return fallbackResult;
+      // 2. OpenSearch (fast prefix / stemming search)
+      try {
+        const osUrl = `https://${lang}.wikipedia.org/w/api.php?action=opensearch&format=json&origin=*&search=${encodeURIComponent(title)}&limit=3`;
+        const osRes = await fetch(osUrl, { signal });
+        if (osRes.ok) {
+          const osData = await osRes.json();
+          if (osData[1] && osData[1].length > 0) {
+            for (const matchedTitle of osData[1]) {
+              result = await fetchSummaryDirect(lang, matchedTitle, signal);
+              if (result) {
+                cacheResult(cacheKey, result);
+                return result;
+              }
+            }
+          }
+        }
+      } catch {}
+
+      // 3. CirrusSearch Query (deep morphological search)
+      try {
+        const srUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(title)}&format=json&origin=*&srlimit=2`;
+        const srRes = await fetch(srUrl, { signal });
+        if (srRes.ok) {
+          const srData = await srRes.json();
+          const hits = srData.query?.search;
+          if (hits && hits.length > 0) {
+            for (const hit of hits) {
+              result = await fetchSummaryDirect(lang, hit.title, signal);
+              if (result) {
+                cacheResult(cacheKey, result);
+                return result;
+              }
+            }
+          }
+        }
+      } catch {}
+
+      // 4. Lemmatization candidates (inflected Russian / English noun and adjective forms)
+      const morphCandidates = generateMorphologyCandidates(title, lang);
+      for (const candidate of morphCandidates) {
+        result = await fetchSummaryDirect(lang, candidate, signal);
+        if (result) {
+          cacheResult(cacheKey, result);
+          return result;
+        }
       }
 
-      throw new Error('Article not found on Wikipedia');
+      throw new Error(`«${title}» not found on Wikipedia`);
     } catch (err) {
       if (err.name === 'AbortError') return null;
       throw err;
     }
+  }
+
+  function cacheResult(key, result) {
+    if (summaryCache.size >= CACHE_MAX_SIZE) {
+      const firstKey = summaryCache.keys().next().value;
+      summaryCache.delete(firstKey);
+    }
+    summaryCache.set(key, result);
   }
 
   /**
@@ -468,6 +560,11 @@
     card.classList.toggle('wikihover-dark', isDarkMode());
     card.innerHTML = `
       <div class="wikihover-inner">
+        <button class="wikihover-close-btn" type="button" aria-label="Close">
+          <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
+            <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+          </svg>
+        </button>
         <div class="wikihover-header">
           <div class="wikihover-badge">${escapeHtml(parsed.lang.toUpperCase())}</div>
           <div class="wikihover-skeleton wikihover-skeleton-title"></div>
@@ -492,6 +589,11 @@
 
     card.innerHTML = `
       <div class="wikihover-inner">
+        <button class="wikihover-close-btn" type="button" aria-label="Close">
+          <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
+            <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+          </svg>
+        </button>
         <div class="wikihover-header-row ${hasThumb ? 'has-thumbnail' : ''}">
           ${hasThumb ? `
             <div class="wikihover-thumb-wrapper">
@@ -535,6 +637,11 @@
     card.classList.toggle('wikihover-dark', isDarkMode());
     card.innerHTML = `
       <div class="wikihover-inner wikihover-error-state">
+        <button class="wikihover-close-btn" type="button" aria-label="Close">
+          <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
+            <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+          </svg>
+        </button>
         <div class="wikihover-top-meta">
           <span class="wikihover-badge">${escapeHtml(parsed.lang.toUpperCase())}</span>
           <span class="wikihover-source">Wikipedia</span>
@@ -545,7 +652,7 @@
           <a href="${escapeHtml(parsed.canonicalUrl)}" target="_blank" rel="noopener noreferrer" class="wikihover-btn">
             <span>Open Wikipedia</span>
             <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
-              <path fill-rule="evenodd" d="M5.22 14.78a.75.75 0 001.06 0l7.22-7.22v5.69a.75.75 0 001.5 0v-7.5a.75.75 0 000 1.5h5.69l-7.22 7.22a.75.75 0 000 1.06z" clip-rule="evenodd" />
+              <path fill-rule="evenodd" d="M5.22 14.78a.75.75 0 001.06 0l7.22-7.22v5.69a.75.75 0 001.5 0v-7.5a.75.75 0 00-.75-.75h-7.5a.75.75 0 000 1.5h5.69l-7.22 7.22a.75.75 0 000 1.06z" clip-rule="evenodd" />
             </svg>
           </a>
         </div>
@@ -559,7 +666,7 @@
    * Hide and cleanup card
    */
   function hideCard() {
-    if (isMouseOverCard || isMouseOverSelectionBtn) return;
+    if (isMouseOverCard || isMouseOverSelectionBtn || isCardSticky) return;
 
     if (cardElement) {
       cardElement.classList.remove('wikihover-visible');
@@ -572,6 +679,7 @@
   }
 
   function scheduleHide() {
+    if (isCardSticky) return;
     clearTimeout(hoverTimeout);
     clearTimeout(hideTimeout);
     hideTimeout = setTimeout(() => {
@@ -612,11 +720,13 @@
 
     const { anchor, parsed } = result;
 
-    // If mouse is already on this anchor or moving across child spans/bold tags, don't reset!
     if (activeAnchor === anchor) {
       clearTimeout(hideTimeout);
       return;
     }
+
+    // Hover is not sticky mode
+    isCardSticky = false;
 
     clearTimeout(hideTimeout);
     clearTimeout(hoverTimeout);
@@ -645,7 +755,6 @@
     const result = getWikipediaAnchor(event.target);
     if (!result) return;
 
-    // Check if mouse moved into another element inside the same anchor
     if (event.relatedTarget && result.anchor.contains(event.relatedTarget)) {
       return;
     }
@@ -657,7 +766,6 @@
    * Smart Selection Handler (Double-Click / Text Selection)
    */
   document.addEventListener('mouseup', (event) => {
-    // Ignore clicks inside the card or on the selection button
     if (event.target.closest('#wikihover-card') || event.target.closest('#wikihover-selection-btn')) {
       return;
     }
@@ -670,9 +778,8 @@
       }
 
       const text = selection.toString().trim();
-      // Only show for 2 to 60 characters (1 to 5 words), avoiding huge multi-paragraph selections
+      // Only show for 2 to 60 characters (1 to 5 words)
       if (text.length >= 2 && text.length <= 60 && !/[\n\r]/.test(text)) {
-        // Ensure not inside inputs or editable fields
         const anchorNode = selection.anchorNode;
         const parentElem = anchorNode && (anchorNode.nodeType === 1 ? anchorNode : anchorNode.parentElement);
         if (parentElem && (parentElem.tagName === 'INPUT' || parentElem.tagName === 'TEXTAREA' || parentElem.isContentEditable)) {
@@ -691,16 +798,21 @@
     }, 20);
   });
 
-  // Hide selection button when clicking outside
+  // Hide selection button or dismiss card when clicking outside
   document.addEventListener('mousedown', (event) => {
     if (!event.target.closest('#wikihover-selection-btn') && !event.target.closest('#wikihover-card')) {
       hideSelectionBtn();
+      if (isCardSticky) {
+        isCardSticky = false;
+        hideCard();
+      }
     }
   });
 
   // Close on Escape or Window resize
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      isCardSticky = false;
       isMouseOverCard = false;
       isMouseOverSelectionBtn = false;
       hideCard();

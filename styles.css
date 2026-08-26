@@ -116,11 +116,37 @@ a.wikihover-enhanced:hover {
 
 /* Card Inner Content */
 .wikihover-inner {
+  position: relative;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
   box-sizing: border-box;
+}
+
+/* Close Button */
+.wikihover-close-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: transparent;
+  border: none;
+  color: var(--wikihover-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.15s ease;
+  z-index: 10;
+}
+
+.wikihover-close-btn:hover {
+  background: var(--wikihover-btn-hover);
+  color: var(--wikihover-text);
 }
 
 /* Header & Meta */
