@@ -86,9 +86,29 @@
     if (/[\u0400-\u04FF]/i.test(text)) return 'ru';
     if (/[\u4E00-\u9FFF]/i.test(text)) return 'zh';
     if (/[\u3040-\u30FF]/i.test(text)) return 'ja';
+    if (/[\uAC00-\uD7AF]/i.test(text)) return 'ko';
     
-    const navLang = (navigator.language || 'en').slice(0, 2).toLowerCase();
-    return ['de', 'fr', 'es', 'it', 'uk', 'pl', 'pt', 'ru'].includes(navLang) ? navLang : 'en';
+    // Pure Latin / English characters (A-Z) -> default to 'en'
+    return 'en';
+  }
+
+  /**
+   * Fetch Wikipedia interlanguage linked title (e.g. "Black hole" in EN -> "Чёрная дыра" in RU)
+   */
+  async function fetchInterlanguageArticle(fromLang, title, targetLang) {
+    try {
+      const url = `https://${fromLang}.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(title.replace(/ /g, '_'))}&prop=langlinks&lllang=${targetLang}&format=json&origin=*`;
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const data = await res.json();
+      const pages = data.query?.pages;
+      if (!pages) return null;
+      const pageId = Object.keys(pages)[0];
+      const targetTitle = pages[pageId]?.langlinks?.[0]?.['*'];
+      return targetTitle || null;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -344,11 +364,41 @@
       }
     });
 
-    cardElement.addEventListener('click', (e) => {
+    cardElement.addEventListener('click', async (e) => {
       if (e.target.closest('.wikihover-close-btn')) {
         e.preventDefault();
         e.stopPropagation();
         hideCard(true);
+        return;
+      }
+
+      const langBtn = e.target.closest('.wikihover-lang-btn');
+      if (langBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const targetLang = langBtn.getAttribute('data-target-lang');
+        const switcher = langBtn.closest('.wikihover-lang-switcher');
+        const currentLang = switcher?.getAttribute('data-current-lang') || 'en';
+        const currentTitle = switcher?.getAttribute('data-current-title') || currentSelectionText;
+
+        if (targetLang === currentLang) return;
+
+        // Render skeleton in target language
+        renderSkeleton({ lang: targetLang, title: currentTitle });
+
+        try {
+          // 1. Try interlanguage link first (e.g. Black hole in EN -> Чёрная дыра in RU)
+          let targetTitle = await fetchInterlanguageArticle(currentLang, currentTitle, targetLang);
+          if (!targetTitle) {
+            targetTitle = currentSelectionText || currentTitle;
+          }
+          const summary = await fetchSummary(targetLang, targetTitle);
+          if (summary) {
+            renderCard(summary);
+          }
+        } catch (err) {
+          renderError({ lang: targetLang, title: currentTitle, canonicalUrl: `https://${targetLang}.wikipedia.org/wiki/${encodeURIComponent(currentTitle)}` }, err.message);
+        }
       }
     });
 
@@ -723,7 +773,10 @@
           ` : ''}
           <div class="wikihover-title-block">
             <div class="wikihover-top-meta">
-              <span class="wikihover-badge">${escapeHtml(data.lang)}</span>
+              <div class="wikihover-lang-switcher" data-current-lang="${data.lang.toLowerCase()}" data-current-title="${escapeHtml(data.title)}">
+                <button type="button" class="wikihover-lang-btn ${data.lang.toLowerCase() === 'en' ? 'active' : ''}" data-target-lang="en">EN</button>
+                <button type="button" class="wikihover-lang-btn ${data.lang.toLowerCase() === 'ru' ? 'active' : ''}" data-target-lang="ru">RU</button>
+              </div>
               <span class="wikihover-source">Wikipedia</span>
             </div>
             <h4 class="wikihover-title">${escapeHtml(data.title)}</h4>
