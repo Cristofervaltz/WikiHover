@@ -1,24 +1,27 @@
 /**
- * WikiHover: Background Service Worker (Manifest V3)
- * Handles privileged cross-origin image fetching to bypass page CSP & CORS
+ * WikiHover: Background Service Worker (MV3)
+ * kachaem kartinki bez cors i csp govna
  */
 
+// slushaem zaprosy ot content scripta
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.type === 'FETCH_IMAGE' && request.url) {
     fetchImageAsBase64(request.url)
       .then(dataUrl => sendResponse({ success: true, dataUrl }))
       .catch(err => sendResponse({ success: false, error: err.message }));
-    return true; // Keep channel open for async response
+    return true; // derzhim kanal chtoby async otvet ne otvalilsya
   }
 });
 
+// kachaem picchu i perevodim v base64
 async function fetchImageAsBase64(url) {
   const response = await fetch(url, {
     headers: {
-      'Api-User-Agent': 'WikiHoverCards/1.2 (AI Chat Extension; https://github.com/Cristofervaltz/WikiHover)'
+      'Api-User-Agent': 'WikiHoverCards/2.0 (Knowledge Copilot; https://github.com/Cristofervaltz/WikiHover)'
     }
   });
 
+  // poch ne rabotaet esli status ne 200
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
