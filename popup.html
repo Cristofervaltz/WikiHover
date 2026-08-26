@@ -11,90 +11,75 @@
     <!-- Header -->
     <header class="popup-header">
       <div class="header-branding">
-        <div class="logo-icon">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-            <path d="M12.09 13.064l2.092-6.52h1.864l-3.076 9.072h-1.804l-2.072-6.284-2.072 6.284H5.218L2.142 6.544h1.864l2.092 6.52 1.988-6.52h1.916l2.088 6.52zm8.014 3.492h-1.864l-2.092-6.52-1.988 6.52H12.24l3.076-9.072h1.804l2.072 6.284 2.072-6.284h1.804l-3.076 9.072z" />
-          </svg>
-        </div>
+        <span class="logo-text">W</span>
         <div class="header-titles">
           <h1 class="app-title">WikiHover</h1>
-          <span class="app-tagline">Knowledge Copilot</span>
+          <span class="app-tagline">Settings</span>
         </div>
       </div>
-      <span class="version-badge">v2.0.0</span>
+      <span class="version-badge">v2.0</span>
     </header>
 
-    <!-- Main Settings Form -->
+    <!-- Main Settings Body -->
     <main class="popup-body">
-      <!-- Current Site Quick Toggle -->
-      <div class="current-site-card" id="current-site-card">
-        <div class="site-info">
-          <span class="site-label">Current Site</span>
-          <span class="site-hostname" id="site-hostname">Detecting...</span>
-        </div>
-        <button type="button" class="site-toggle-btn" id="site-toggle-btn">
-          <span class="toggle-status-dot"></span>
-          <span id="site-toggle-text">Active</span>
-        </button>
-      </div>
-
-      <!-- Trigger Mode Section -->
+      <!-- Trigger Mode -->
       <section class="setting-section">
         <label class="section-title">Activation Mode</label>
         <div class="radio-group" id="trigger-mode-group">
           <label class="radio-option">
             <input type="radio" name="triggerMode" value="hover_btn" checked />
             <div class="radio-card">
-              <div class="radio-content">
-                <span class="radio-title">Hover on Wiki button</span>
-                <span class="radio-desc">Double-click word &amp; hover over floating badge (Default)</span>
-              </div>
+              <span class="radio-title">Hover on Wiki button</span>
+              <span class="radio-desc">Double-click word &amp; hover on badge (Default)</span>
             </div>
           </label>
 
           <label class="radio-option">
             <input type="radio" name="triggerMode" value="instant_card" />
             <div class="radio-card">
-              <div class="radio-content">
-                <span class="radio-title">Instant on double-click</span>
-                <span class="radio-desc">Open summary card immediately upon text selection</span>
-              </div>
+              <span class="radio-title">Instant on double-click</span>
+              <span class="radio-desc">Open card immediately on text selection</span>
             </div>
           </label>
 
           <label class="radio-option">
             <input type="radio" name="triggerMode" value="shift_hover" />
             <div class="radio-card">
-              <div class="radio-content">
-                <span class="radio-title">Hold Shift + Hover</span>
-                <span class="radio-desc">Hold Shift key and move cursor over any text</span>
-              </div>
+              <span class="radio-title">Hold Shift + Hover</span>
+              <span class="radio-desc">Hold Shift key and move cursor over words</span>
             </div>
           </label>
 
           <label class="radio-option">
             <input type="radio" name="triggerMode" value="links_only" />
             <div class="radio-card">
-              <div class="radio-content">
-                <span class="radio-title">Only on Wikipedia links</span>
-                <span class="radio-desc">Disable text selection, only show on term links</span>
-              </div>
+              <span class="radio-title">Only on Wikipedia links</span>
+              <span class="radio-desc">Disable text selection, links only</span>
             </div>
           </label>
         </div>
       </section>
 
-      <!-- Language & Theme Section -->
+      <!-- Languages & Theme Grid -->
       <section class="setting-section grid-2">
         <div class="form-control">
-          <label class="control-label" for="default-lang-select">Language</label>
+          <label class="control-label" for="secondary-lang-select">Secondary Language</label>
           <div class="select-wrapper">
-            <select id="default-lang-select" class="custom-select">
-              <option value="auto">Auto (Smart Alphabet)</option>
-              <option value="en">English (EN)</option>
+            <select id="secondary-lang-select" class="custom-select">
               <option value="ru">Russian (RU)</option>
+              <option value="de">German (DE)</option>
+              <option value="fr">French (FR)</option>
+              <option value="es">Spanish (ES)</option>
+              <option value="zh">Chinese (ZH)</option>
+              <option value="ja">Japanese (JA)</option>
+              <option value="uk">Ukrainian (UK)</option>
+              <option value="it">Italian (IT)</option>
+              <option value="pt">Portuguese (PT)</option>
+              <option value="pl">Polish (PL)</option>
+              <option value="tr">Turkish (TR)</option>
             </select>
           </div>
+          <span class="field-hint">English (EN) is always primary</span>
         </div>
 
         <div class="form-control">
@@ -114,9 +99,7 @@
         <details class="advanced-details">
           <summary class="details-summary">
             <span>Blacklisted Domains (<span id="blacklist-count">0</span>)</span>
-            <svg class="chevron-icon" viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
-              <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
-            </svg>
+            <span class="summary-arrow">▾</span>
           </summary>
           <div class="blacklist-panel">
             <div class="blacklist-input-row">
@@ -132,12 +115,9 @@
     <!-- Footer -->
     <footer class="popup-footer">
       <a href="https://github.com/Cristofervaltz/WikiHover" target="_blank" rel="noopener noreferrer" class="footer-link">
-        <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
-          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
-        </svg>
-        <span>GitHub Repository</span>
+        GitHub
       </a>
-      <span class="status-indicator-saved" id="save-status">Saved</span>
+      <span class="status-saved" id="save-status">Saved</span>
     </footer>
   </div>
 

@@ -3,45 +3,22 @@
  * upravlyaem nastroykami cherez chrome.storage.sync
  */
 
-// default nastroyki esli nichego net
+// default nastroiki
 const DEFAULT_SETTINGS = {
   triggerMode: 'hover_btn', // 'hover_btn' | 'instant_card' | 'shift_hover' | 'links_only'
-  defaultLang: 'auto',       // 'auto' | 'en' | 'ru'
+  secondaryLang: 'ru',      // 'ru' | 'de' | 'fr' | 'es' | 'zh' | 'ja' | 'uk' | 'it' | 'pt' | 'pl' | 'tr'
   theme: 'auto',             // 'auto' | 'dark' | 'light'
   blacklistedDomains: []     // saity gde nado vykluchit
 };
 
-let currentTabHostname = '';
 let currentSettings = { ...DEFAULT_SETTINGS };
 let saveTimeout = null;
 
 // startuem kogda dom gotov
 document.addEventListener('DOMContentLoaded', async () => {
-  await loadCurrentTab();
   await loadSettings();
   attachEventListeners();
 });
-
-// uznaem gde sidit yuzer
-async function loadCurrentTab() {
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab && tab.url) {
-      try {
-        const url = new URL(tab.url);
-        currentTabHostname = url.hostname.toLowerCase();
-        document.getElementById('site-hostname').textContent = currentTabHostname;
-      } catch {
-        // poch ne rabotaet - potomu chto sluzhebnaya vkladka
-        currentTabHostname = '';
-        document.getElementById('site-hostname').textContent = 'Служебная страница';
-        document.getElementById('site-toggle-btn').style.display = 'none';
-      }
-    }
-  } catch {
-    currentTabHostname = '';
-  }
-}
 
 // gruzim nastroiki iz oblaka
 async function loadSettings() {
@@ -61,30 +38,11 @@ function applySettingsToUI() {
   if (radio) radio.checked = true;
 
   // 2. selecty
-  document.getElementById('default-lang-select').value = currentSettings.defaultLang || 'auto';
+  document.getElementById('secondary-lang-select').value = currentSettings.secondaryLang || 'ru';
   document.getElementById('theme-select').value = currentSettings.theme || 'auto';
 
-  // 3. status tekushego saita
-  updateSiteToggleUI();
-
-  // 4. renderim spisok blacklist
+  // 3. renderim spisok blacklist
   renderBlacklist();
-}
-
-// obnovlyaem knopku vkl/vykl dlya saita
-function updateSiteToggleUI() {
-  const btn = document.getElementById('site-toggle-btn');
-  const text = document.getElementById('site-toggle-text');
-  if (!currentTabHostname) return;
-
-  const isBlocked = currentSettings.blacklistedDomains.includes(currentTabHostname);
-  if (isBlocked) {
-    btn.classList.add('is-disabled');
-    text.textContent = 'Disabled';
-  } else {
-    btn.classList.remove('is-disabled');
-    text.textContent = 'Active';
-  }
 }
 
 // risuem blacklist domeny
@@ -117,29 +75,15 @@ function attachEventListeners() {
     }
   });
 
-  // vibor yazyka
-  document.getElementById('default-lang-select').addEventListener('change', (e) => {
-    currentSettings.defaultLang = e.target.value;
+  // vibor vtorogo yazyka
+  document.getElementById('secondary-lang-select').addEventListener('change', (e) => {
+    currentSettings.secondaryLang = e.target.value;
     saveSettings();
   });
 
   // vibor temy
   document.getElementById('theme-select').addEventListener('change', (e) => {
     currentSettings.theme = e.target.value;
-    saveSettings();
-  });
-
-  // toggle tekushego domena v blacklist
-  document.getElementById('site-toggle-btn').addEventListener('click', () => {
-    if (!currentTabHostname) return;
-    const idx = currentSettings.blacklistedDomains.indexOf(currentTabHostname);
-    if (idx > -1) {
-      currentSettings.blacklistedDomains.splice(idx, 1);
-    } else {
-      currentSettings.blacklistedDomains.push(currentTabHostname);
-    }
-    updateSiteToggleUI();
-    renderBlacklist();
     saveSettings();
   });
 
@@ -153,7 +97,6 @@ function attachEventListeners() {
     if (val && !currentSettings.blacklistedDomains.includes(val)) {
       currentSettings.blacklistedDomains.push(val);
       input.value = '';
-      updateSiteToggleUI();
       renderBlacklist();
       saveSettings();
     }
@@ -170,7 +113,6 @@ function attachEventListeners() {
     if (removeBtn) {
       const dom = removeBtn.getAttribute('data-domain');
       currentSettings.blacklistedDomains = currentSettings.blacklistedDomains.filter(d => d !== dom);
-      updateSiteToggleUI();
       renderBlacklist();
       saveSettings();
     }
@@ -191,7 +133,7 @@ function showSaveIndicator() {
   clearTimeout(saveTimeout);
   saveTimeout = setTimeout(() => {
     el.classList.remove('show');
-  }, 1200);
+  }, 1000);
 }
 
 function escapeHtml(str) {

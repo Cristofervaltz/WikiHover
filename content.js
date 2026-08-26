@@ -9,7 +9,7 @@
   // default nastroiki usera
   const DEFAULT_SETTINGS = {
     triggerMode: 'hover_btn', // 'hover_btn' | 'instant_card' | 'shift_hover' | 'links_only'
-    defaultLang: 'auto',       // 'auto' | 'en' | 'ru'
+    secondaryLang: 'ru',      // vtoroy yazyk na vybor (en vsegda pervyi)
     theme: 'auto',             // 'auto' | 'dark' | 'light'
     blacklistedDomains: []     // spisok zapreshennyh saitov
   };
@@ -127,12 +127,12 @@
 
   // avto-opredelenie yazyka teksta
   function detectTextLanguage(text) {
-    if (userSettings.defaultLang && userSettings.defaultLang !== 'auto') {
-      return userSettings.defaultLang;
-    }
-
     if (!text) return 'en';
-    if (/[\u0400-\u04FF]/i.test(text)) return 'ru';
+    const sec = (userSettings.secondaryLang || 'ru').toLowerCase();
+
+    if (/[\u0400-\u04FF]/i.test(text)) {
+      return (sec === 'ru' || sec === 'uk') ? sec : 'ru';
+    }
     if (/[\u4E00-\u9FFF]/i.test(text)) return 'zh';
     if (/[\u3040-\u30FF]/i.test(text)) return 'ja';
     if (/[\uAC00-\uD7AF]/i.test(text)) return 'ko';
@@ -779,6 +779,8 @@
     card.classList.toggle('wikihover-dark', isDarkMode());
 
     const hasThumb = Boolean(data.thumbnail);
+    const secLang = (userSettings.secondaryLang || 'ru').toLowerCase();
+    const currentCardLang = (data.lang || 'en').toLowerCase();
 
     card.innerHTML = `
       <div class="wikihover-inner">
@@ -795,9 +797,9 @@
           ` : ''}
           <div class="wikihover-title-block">
             <div class="wikihover-top-meta">
-              <div class="wikihover-lang-switcher" data-current-lang="${data.lang.toLowerCase()}" data-current-title="${escapeHtml(data.title)}">
-                <button type="button" class="wikihover-lang-btn ${data.lang.toLowerCase() === 'en' ? 'active' : ''}" data-target-lang="en">EN</button>
-                <button type="button" class="wikihover-lang-btn ${data.lang.toLowerCase() === 'ru' ? 'active' : ''}" data-target-lang="ru">RU</button>
+              <div class="wikihover-lang-switcher" data-current-lang="${currentCardLang}" data-current-title="${escapeHtml(data.title)}">
+                <button type="button" class="wikihover-lang-btn ${currentCardLang === 'en' ? 'active' : ''}" data-target-lang="en">EN</button>
+                <button type="button" class="wikihover-lang-btn ${currentCardLang === secLang ? 'active' : ''}" data-target-lang="${secLang}">${secLang.toUpperCase()}</button>
               </div>
               <span class="wikihover-source">Wikipedia</span>
             </div>
@@ -830,7 +832,10 @@
     const card = getOrCreateCard();
     card.classList.toggle('wikihover-dark', isDarkMode());
 
-    const isRu = (parsed.lang || '').toUpperCase() === 'RU';
+    const secLang = (userSettings.secondaryLang || 'ru').toLowerCase();
+    const currentCardLang = (parsed.lang || 'en').toLowerCase();
+
+    const isRu = currentCardLang === 'ru';
     const defaultMsg = isRu ? 'Энциклопедическая статья не найдена.' : 'No encyclopedia article found.';
     const buttonText = isRu ? 'Открыть Википедию' : 'Open Wikipedia';
 
@@ -838,13 +843,13 @@
       <div class="wikihover-inner wikihover-error-state">
         <button class="wikihover-close-btn" type="button" aria-label="Close">
           <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
-            <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+            <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
           </svg>
         </button>
         <div class="wikihover-top-meta">
-          <div class="wikihover-lang-switcher" data-current-lang="${(parsed.lang || 'en').toLowerCase()}" data-current-title="${escapeHtml(parsed.title)}">
-            <button type="button" class="wikihover-lang-btn ${(parsed.lang || '').toLowerCase() === 'en' ? 'active' : ''}" data-target-lang="en">EN</button>
-            <button type="button" class="wikihover-lang-btn ${(parsed.lang || '').toLowerCase() === 'ru' ? 'active' : ''}" data-target-lang="ru">RU</button>
+          <div class="wikihover-lang-switcher" data-current-lang="${currentCardLang}" data-current-title="${escapeHtml(parsed.title)}">
+            <button type="button" class="wikihover-lang-btn ${currentCardLang === 'en' ? 'active' : ''}" data-target-lang="en">EN</button>
+            <button type="button" class="wikihover-lang-btn ${currentCardLang === secLang ? 'active' : ''}" data-target-lang="${secLang}">${secLang.toUpperCase()}</button>
           </div>
           <span class="wikihover-source">Wikipedia</span>
         </div>
