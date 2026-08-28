@@ -23,6 +23,12 @@
   const CACHE_MAX_SIZE = 350; // max 350 statei v ram
   const summaryCache = new Map();
 
+  // zagolovki dlya wiki api chtoby ne lovit 429 i rate limit
+  const API_HEADERS = {
+    'Accept': 'application/json',
+    'Api-User-Agent': 'WikiHoverCards/2.0 (Knowledge Copilot; https://github.com/Cristofervaltz/WikiHover; cristofervaltz@proton.me)'
+  };
+
   // stop-slova chtoby ne triggernut na musor i soyuzy
   const STOPWORDS = new Set([
     // ru stop slova
@@ -73,37 +79,42 @@
 
   function initSettings() {
     try {
-      chrome.storage.sync.get(DEFAULT_SETTINGS, (stored) => {
-        userSettings = { ...DEFAULT_SETTINGS, ...stored };
-        if (!Array.isArray(userSettings.activeLanguages) || userSettings.activeLanguages.length === 0) {
-          userSettings.activeLanguages = ['en', 'ru'];
-        }
-        if (!userSettings.activeLanguages.includes('en')) {
-          userSettings.activeLanguages.unshift('en');
-        }
-      });
-
-      // slushaem esli yuzer pomenyal nastroiki v popape
-      chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === 'sync') {
-          for (const key in changes) {
-            userSettings[key] = changes[key].newValue;
-          }
+      if (typeof chrome !== 'undefined' && chrome.storage?.sync) {
+        chrome.storage.sync.get(DEFAULT_SETTINGS, (stored) => {
+          if (typeof chrome === 'undefined' || chrome.runtime?.lastError) return;
+          userSettings = { ...DEFAULT_SETTINGS, ...stored };
           if (!Array.isArray(userSettings.activeLanguages) || userSettings.activeLanguages.length === 0) {
             userSettings.activeLanguages = ['en', 'ru'];
           }
           if (!userSettings.activeLanguages.includes('en')) {
             userSettings.activeLanguages.unshift('en');
           }
-          // esli sait zablokirovali pryachem kartochku nafig
-          if (isSiteBlocked()) {
-            hideCard(true);
-            hideSelectionBtn();
-          }
+        });
+
+        // slushaem esli yuzer pomenyal nastroiki v popape
+        if (chrome.storage.onChanged) {
+          chrome.storage.onChanged.addListener((changes, area) => {
+            if (area === 'sync') {
+              for (const key in changes) {
+                userSettings[key] = changes[key].newValue;
+              }
+              if (!Array.isArray(userSettings.activeLanguages) || userSettings.activeLanguages.length === 0) {
+                userSettings.activeLanguages = ['en', 'ru'];
+              }
+              if (!userSettings.activeLanguages.includes('en')) {
+                userSettings.activeLanguages.unshift('en');
+              }
+              // esli sait zablokirovali pryachem kartochku nafig
+              if (isSiteBlocked()) {
+                hideCard(true);
+                hideSelectionBtn();
+              }
+            }
+          });
         }
-      });
+      }
     } catch {
-      // poch ne rabotaet - storage nedostupen
+      // hz che s etim delat esli storage nedostupen
     }
   }
 
@@ -178,22 +189,23 @@
     const langs = ['en', ...list.filter(l => l.toLowerCase() !== 'en')];
     const cur = (currentLang || 'en').toLowerCase();
 
+    // na vsyakiy sluchay ekraniruem i lang kody — malo li chto v storage popalo
     return `
-      <div class="wikihover-lang-switcher" data-current-lang="${cur}" data-current-title="${escapeHtml(title)}">
+      <div class="wikihover-lang-switcher" data-current-lang="${escapeHtml(cur)}" data-current-title="${escapeHtml(title)}">
         ${langs.map(l => `
-          <button type="button" class="wikihover-lang-btn ${cur === l ? 'active' : ''}" data-target-lang="${l}">
-            ${l.toUpperCase()}
+          <button type="button" class="wikihover-lang-btn ${cur === l ? 'active' : ''}" data-target-lang="${escapeHtml(l)}">
+            ${escapeHtml(l.toUpperCase())}
           </button>
         `).join('')}
       </div>
     `;
   }
 
-  // tashem mezh-yazykovuyu ssylku iz wiki api
+  // tashem mezh-yazykovuyu ssylku iz wiki api (obyazatelno redirects=1 shtob s plural ne padalo)
   async function fetchInterlanguageArticle(fromLang, title, targetLang) {
     try {
-      const url = `https://${fromLang}.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(title.replace(/ /g, '_'))}&prop=langlinks&lllang=${targetLang}&format=json&origin=*`;
-      const res = await fetch(url);
+      const url = `https://${fromLang}.wikipedia.org/w/api.php?action=query&redirects=1&titles=${encodeURIComponent(title.replace(/ /g, '_'))}&prop=langlinks&lllang=${targetLang}&format=json&origin=*`;
+      const res = await fetch(url, { headers: API_HEADERS });
       if (!res.ok) return null;
       const data = await res.json();
       const pages = data.query?.pages;
@@ -201,31 +213,41 @@
       const pageId = Object.keys(pages)[0];
       return pages[pageId]?.langlinks?.[0]?.['*'] || null;
     } catch {
-      // poch ne rabotaet - setevoy sboy
+      // hz che s etim delat esli setevoy sboy
       return null;
     }
   }
 
-  // kachaem kartinku cherez background worker bez cors/csp
+  // kachaem kartinku cherez background worker bez cors/csp (s fallbackom na pryamoi url)
   async function fetchImageViaBackground(imageUrl) {
     if (!imageUrl) return null;
     try {
+      // proverka chto chrome.runtime dostupan i kontekst rasshireniya ne otvalilsya posle update
+      if (typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.sendMessage !== 'function' || !chrome.runtime.id) {
+        return imageUrl;
+      }
       return new Promise((resolve) => {
-        chrome.runtime.sendMessage({ type: 'FETCH_IMAGE', url: imageUrl }, (response) => {
-          if (chrome.runtime.lastError || !response || !response.success) {
-            resolve(null);
-          } else {
-            resolve(response.dataUrl);
-          }
-        });
+        try {
+          chrome.runtime.sendMessage({ type: 'FETCH_IMAGE', url: imageUrl }, (response) => {
+            if (typeof chrome === 'undefined' || chrome.runtime?.lastError || !response || !response.success || !response.dataUrl) {
+              // fallback na pryamoi url chtob kartinka ne propadala esli worker usnul
+              resolve(imageUrl);
+            } else {
+              resolve(response.dataUrl);
+            }
+          });
+        } catch {
+          resolve(imageUrl);
+        }
       });
     } catch {
-      return null;
+      return imageUrl;
     }
   }
 
-  // proverka relevantnosti shtoby ne podsunut kitaiskie familii
+  // proverka relevantnosti shtoby ne podsunut levuyu statyu
   function isRelevantSearchResult(query, hitTitle) {
+    if (!query || !hitTitle) return false;
     const q = query.toLowerCase().trim();
     const h = hitTitle.toLowerCase().trim();
 
@@ -236,101 +258,51 @@
       return false;
     }
 
-    const qWords = q.split(/\s+/);
-    const hWords = h.split(/[\s—\-]+/);
+    const qWords = q.split(/\s+/).filter(w => w.length > 0);
+    const hWords = h.split(/[\s—\-_,.:;()«»"']+/).filter(w => w.length > 0);
 
-    // dlya 1 slova ne berem dlinnye medicinskie nazvaniya
-    if (qWords.length === 1 && hWords.length > 2) {
+    // dlya 1 korotkogo slova ne berem dlinnye nazvaniya iz 4+ slov
+    if (qWords.length === 1 && hWords.length > 3) {
       return false;
     }
 
-    // koren dolzhen sovpadat hotya by na 3 bukvy
-    const minStemLen = Math.min(3, q.length);
-    const qStem = q.slice(0, minStemLen);
-    
-    return hWords.some(w => {
-      const wClean = w.replace(/^[«"']+|[»"']+$/g, '');
-      return wClean.startsWith(qStem) || q.startsWith(wClean.slice(0, minStemLen));
+    // proveryaem peresechenie slov ili korney (minimum 2-3 bukvy)
+    return qWords.some(qw => {
+      const qwClean = qw.replace(/^[«"']+|[»"']+$/g, '');
+      if (qwClean.length < 2) return false;
+      const stemLen = Math.min(3, qwClean.length);
+      const qwStem = qwClean.slice(0, stemLen);
+
+      return hWords.some(hw => {
+        const hwClean = hw.replace(/^[«"']+|[»"']+$/g, '');
+        if (hwClean.length < 2) return false;
+        return hwClean.startsWith(qwStem) || qwClean.startsWith(hwClean.slice(0, stemLen));
+      });
     });
   }
 
-  // lemmatiaciya i normalizaciya okonchaniy
+  // bystraya normalizaciya dlya ochevidnyh form (mnozhestvennoe chislo i t.d.)
   function generateMorphologyCandidates(term, lang) {
     const candidates = [];
     const t = term.trim();
     if (!t) return candidates;
 
     if (lang === 'ru') {
-      const words = t.split(/\s+/);
-      
-      if (words.length === 1) {
-        const w = t.toLowerCase();
-        const endings = [
-          // glagoly i prichastiya
-          'ируется', 'ируются', 'ирует', 'ируют', 'яется', 'ается', 'ются', 'утся', 'ятся', 'атся',
-          'яет', 'ает', 'ует', 'ет', 'ит', 'ут', 'ют', 'ат', 'ят', 'али', 'или', 'ала', 'ила', 'ать', 'ить', 'еть',
-          // sushestvitelnye i prilagatelnye
-          'ами', 'ями', 'ому', 'ему', 'ого', 'его', 'ыми', 'ими', 'остью', 'ости',
-          'ей', 'ов', 'ев', 'ом', 'ем', 'ам', 'ям', 'ах', 'ях', 'ой', 'ей', 'ую', 'юю', 'ым', 'им',
-          'ы', 'и', 'а', 'я', 'у', 'ю', 'е', 'о'
-        ];
-
-        for (const end of endings) {
-          if (w.endsWith(end) && w.length > end.length + 1) {
-            const stem = w.slice(0, -end.length);
-            candidates.push(capitalize(stem));
-            candidates.push(capitalize(stem + 'ение'));
-            candidates.push(capitalize(stem + 'ание'));
-            candidates.push(capitalize(stem + 'ация'));
-            candidates.push(capitalize(stem + 'ь'));
-            candidates.push(capitalize(stem + 'ть'));
-            candidates.push(capitalize(stem + 'а'));
-            candidates.push(capitalize(stem + 'я'));
-            candidates.push(capitalize(stem + 'о'));
-            candidates.push(capitalize(stem + 'е'));
-            candidates.push(capitalize(stem + 'й'));
-            candidates.push(capitalize(stem + 'ый'));
-            candidates.push(capitalize(stem + 'ий'));
-            candidates.push(capitalize(stem + 'ость'));
-            break;
-          }
-        }
+      const w = t.toLowerCase();
+      // dlya 1 slova snimaem prostye okonchaniya
+      if (!w.includes(' ') && w.length > 4) {
+        if (w.endsWith('ы') || w.endsWith('и')) candidates.push(capitalize(w.slice(0, -1)));
+        if (w.endsWith('ов') || w.endsWith('ев') || w.endsWith('ей')) candidates.push(capitalize(w.slice(0, -2)));
+        if (w.endsWith('ами') || w.endsWith('ями')) candidates.push(capitalize(w.slice(0, -3)));
+        if (w.endsWith('ного') || w.endsWith('ному') || w.endsWith('ным')) candidates.push(capitalize(w.slice(0, -4) + 'ный'));
       }
     } else if (lang === 'en') {
       const w = t.toLowerCase();
-      // mnozhestvennoe chislo
       if (w.endsWith('ies') && w.length > 4) candidates.push(capitalize(w.slice(0, -3) + 'y'));
-      if (w.endsWith('es') && w.length > 3) {
-        candidates.push(capitalize(w.slice(0, -2)));
-        candidates.push(capitalize(w.slice(0, -1)));
-      }
-      if (w.endsWith('s') && w.length > 2 && !w.endsWith('ss')) {
-        candidates.push(capitalize(w.slice(0, -1)));
-      }
-      // glagoly i gerundii
-      if (w.endsWith('ing') && w.length > 4) {
-        const stem = w.slice(0, -3);
-        candidates.push(capitalize(stem));
-        candidates.push(capitalize(stem + 'e'));
-        candidates.push(capitalize(stem + 'tion'));
-        candidates.push(capitalize(stem + 'ment'));
-      }
-      if (w.endsWith('ed') && w.length > 3) {
-        const stem = w.slice(0, -2);
-        candidates.push(capitalize(stem));
-        candidates.push(capitalize(stem + 'e'));
-        candidates.push(capitalize(stem + 'ation'));
-      }
-      // narechiya i prilagatelnye
-      if (w.endsWith('ally') && w.length > 5) candidates.push(capitalize(w.slice(0, -4)));
-      if (w.endsWith('ly') && w.length > 4) candidates.push(capitalize(w.slice(0, -2)));
-      if (w.endsWith('ical') && w.length > 5) {
-        candidates.push(capitalize(w.slice(0, -4) + 'y'));
-        candidates.push(capitalize(w.slice(0, -4) + 'ics'));
-      }
+      if (w.endsWith('s') && w.length > 3 && !w.endsWith('ss')) candidates.push(capitalize(w.slice(0, -1)));
     }
 
-    return candidates;
+    return candidates.slice(0, 2);
   }
 
   // chistim tochki i skobki na koncah
@@ -407,7 +379,8 @@
 
     if (target.closest('#wikihover-card') || target.closest('#wikihover-selection-btn')) return null;
 
-    const element = target.closest('a[href*="wikipedia.org"], [data-url*="wikipedia.org"], [data-href*="wikipedia.org"], a[href*="url="], a[href*="target="]');
+    // ishchem tolko ssylki s wikipedia v href/data-url/data-href, bez shirokih url=/target= chtob ne lovit vse redirect-ssylki guglya
+    const element = target.closest('a[href*="wikipedia.org"], [data-url*="wikipedia.org"], [data-href*="wikipedia.org"]');
     if (!element) return null;
 
     const urlCandidate = element.getAttribute('href') || 
@@ -637,8 +610,9 @@
       body.classList.contains('theme-dark') ||
       root.getAttribute('data-theme') === 'dark' ||
       body.getAttribute('data-theme') === 'dark' ||
-      root.getAttribute('data-color-mode') === 'dark' ||
-      document.querySelector('.dark') !== null
+      root.getAttribute('data-color-mode') === 'dark'
+      // ubral document.querySelector('.dark') — on lozhno triggeril dark mode
+      // esli gde-to na stranitse bul lyuboi element s klassom 'dark'
     ) {
       return true;
     }
@@ -660,34 +634,41 @@
     if (!title) return null;
     const endpoint = `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}`;
     
-    const response = await fetch(endpoint, {
-      signal,
-      headers: {
-        'Accept': 'application/json',
-        'Api-User-Agent': 'WikiHoverCards/2.0 (Knowledge Copilot; https://github.com/Cristofervaltz/WikiHover)'
+    try {
+      const response = await fetch(endpoint, {
+        signal,
+        headers: API_HEADERS
+      });
+
+      if (!response.ok) return null;
+      const data = await response.json();
+      if (!data || (!data.extract && !data.description && !data.title)) return null;
+
+      // kachaem picchu v base64 cherez background worker (s fallbackom na direct url)
+      let thumbUrl = null;
+      if (data.thumbnail?.source) {
+        try {
+          thumbUrl = await fetchImageViaBackground(data.thumbnail.source);
+        } catch {
+          thumbUrl = data.thumbnail.source;
+        }
       }
-    });
 
-    if (!response.ok) return null;
-    const data = await response.json();
-
-    // kachaem picchu v base64 cherez background worker
-    let base64Thumb = null;
-    if (data.thumbnail?.source) {
-      base64Thumb = await fetchImageViaBackground(data.thumbnail.source);
+      return {
+        title: data.titles?.normalized || data.title || title,
+        description: data.description || '',
+        extract: data.extract || data.description || 'No extract available.',
+        thumbnail: thumbUrl,
+        lang: lang.toUpperCase(),
+        pageUrl: data.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title)}`
+      };
+    } catch (e) {
+      if (e.name === 'AbortError') throw e;
+      return null;
     }
-
-    return {
-      title: data.titles?.normalized || data.title || title,
-      description: data.description || '',
-      extract: data.extract || data.description || 'No extract available.',
-      thumbnail: base64Thumb,
-      lang: lang.toUpperCase(),
-      pageUrl: data.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title)}`
-    };
   }
 
-  // mnogourovnevyi poisk
+  // mnogourovnevyi poisk: direct -> morfologiya (1-2 formy) -> cirrus search -> opensearch
   async function fetchSummary(lang, title) {
     const cacheKey = `${lang}:${title.toLowerCase()}`;
     if (summaryCache.has(cacheKey)) {
@@ -701,14 +682,14 @@
     const signal = currentAbortController.signal;
 
     try {
-      // 1. pryamoi poisk
+      // 1. pryamoi poisk v REST api
       let result = await fetchSummaryDirect(lang, title, signal);
       if (result) {
         cacheResult(cacheKey, result);
         return result;
       }
 
-      // 2. poisk po kornyam (morfologiya)
+      // 2. poisk po bystrym ochevidnym formam (1-2 kandidata)
       const morphCandidates = generateMorphologyCandidates(title, lang);
       for (const candidate of morphCandidates) {
         result = await fetchSummaryDirect(lang, candidate, signal);
@@ -718,10 +699,10 @@
         }
       }
 
-      // 3. cirrus search
+      // 3. cirrus search (wiki sama idealno ponimaet padezhi i korni v 1 zapros s redirects=1)
       try {
-        const srUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(title)}&format=json&origin=*&srlimit=3`;
-        const srRes = await fetch(srUrl, { signal });
+        const srUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(title)}&redirects=1&format=json&origin=*&srlimit=3`;
+        const srRes = await fetch(srUrl, { signal, headers: API_HEADERS });
         if (srRes.ok) {
           const srData = await srRes.json();
           const hits = srData.query?.search;
@@ -737,12 +718,14 @@
             }
           }
         }
-      } catch {}
+      } catch (e) {
+        if (e.name === 'AbortError') throw e;
+      }
 
-      // 4. opensearch
+      // 4. opensearch po prefiksu
       try {
         const osUrl = `https://${lang}.wikipedia.org/w/api.php?action=opensearch&format=json&origin=*&search=${encodeURIComponent(title)}&limit=3`;
-        const osRes = await fetch(osUrl, { signal });
+        const osRes = await fetch(osUrl, { signal, headers: API_HEADERS });
         if (osRes.ok) {
           const osData = await osRes.json();
           if (osData[1] && osData[1].length > 0) {
@@ -757,7 +740,9 @@
             }
           }
         }
-      } catch {}
+      } catch (e) {
+        if (e.name === 'AbortError') throw e;
+      }
 
       // poch ne rabotaet - statya ne naidena
       const notFoundMsg = (lang.toLowerCase() === 'ru') 
@@ -857,7 +842,7 @@
         <div class="wikihover-header-row ${hasThumb ? 'has-thumbnail' : ''}">
           ${hasThumb ? `
             <div class="wikihover-thumb-wrapper">
-              <img src="${data.thumbnail}" alt="" class="wikihover-thumb" />
+              <img src="${escapeHtml(data.thumbnail)}" alt="" class="wikihover-thumb" />
             </div>
           ` : ''}
           <div class="wikihover-title-block">
@@ -899,6 +884,12 @@
     const defaultMsg = isRu ? 'Энциклопедическая статья не найдена.' : 'No encyclopedia article found.';
     const buttonText = isRu ? 'Открыть Википедию' : 'Open Wikipedia';
 
+    // filtriruem syrye tehnicheskie js oshibki chtoby ne pugat usera
+    let displayMsg = message || defaultMsg;
+    if (typeof displayMsg === 'string' && (displayMsg.includes('Cannot read') || displayMsg.includes('undefined') || displayMsg.includes('Extension context') || displayMsg.includes('Failed to fetch'))) {
+      displayMsg = defaultMsg;
+    }
+
     card.innerHTML = `
       <div class="wikihover-inner wikihover-error-state">
         <button class="wikihover-close-btn" type="button" aria-label="Close">
@@ -911,7 +902,7 @@
           <span class="wikihover-source">Wikipedia</span>
         </div>
         <h4 class="wikihover-title">${escapeHtml(parsed.title)}</h4>
-        <p class="wikihover-extract wikihover-error-text">${escapeHtml(message || defaultMsg)}</p>
+        <p class="wikihover-extract wikihover-error-text">${escapeHtml(displayMsg)}</p>
         <div class="wikihover-footer">
           <a href="${escapeHtml(parsed.canonicalUrl)}" target="_blank" rel="noopener noreferrer" class="wikihover-btn">
             <span>${escapeHtml(buttonText)}</span>
@@ -1038,7 +1029,7 @@
 
     setTimeout(() => {
       const selection = window.getSelection();
-      if (!selection || selection.isCollapsed) {
+      if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
         hideSelectionBtn();
         return;
       }
@@ -1108,11 +1099,13 @@
   }, { passive: true });
 
   // mutation observer dlya novyh soobsheniy v chatikah
+  // teper skaniruem tolko dobavlennye uzly a ne ves document — inache na chatgpt lagi
   const observer = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
-      if (mutation.addedNodes.length > 0) {
-        enhanceWikiAnchors(document);
-        break;
+      for (const node of mutation.addedNodes) {
+        if (node.nodeType === Node.ELEMENT_NODE) {
+          enhanceWikiAnchors(node);
+        }
       }
     }
   });

@@ -3,9 +3,26 @@
  * kachaem kartinki bez cors i csp govna
  */
 
+// proverka chto url ukazyyvaet na wiki a ne na levyi sait
+function isAllowedImageUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:'
+      && (parsed.hostname.endsWith('.wikipedia.org')
+       || parsed.hostname.endsWith('.wikimedia.org'));
+  } catch {
+    return false;
+  }
+}
+
 // slushaem zaprosy ot content scripta
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.type === 'FETCH_IMAGE' && request.url) {
+    // ne kachaem esli url ne s wiki — chtob ne stat otkrytym cors proksi
+    if (!isAllowedImageUrl(request.url)) {
+      sendResponse({ success: false, error: 'Blocked: ne-wiki URL' });
+      return true;
+    }
     fetchImageAsBase64(request.url)
       .then(dataUrl => sendResponse({ success: true, dataUrl }))
       .catch(err => sendResponse({ success: false, error: err.message }));
@@ -13,7 +30,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 });
 
-// kachaem picchu i perevodim v base64
+// kachaem picchu i perevodim v base64 chankami shtoby ne vislo
 async function fetchImageAsBase64(url) {
   const response = await fetch(url, {
     headers: {
@@ -30,10 +47,13 @@ async function fetchImageAsBase64(url) {
   const buffer = await blob.arrayBuffer();
   const bytes = new Uint8Array(buffer);
   
+  // chankami po 8kb chtob ne perezagruzit stack i pamyat
   let binary = '';
+  const chunkSize = 8192;
   const len = bytes.byteLength;
-  for (let i = 0; i < len; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < len; i += chunkSize) {
+    const chunk = bytes.subarray(i, Math.min(i + chunkSize, len));
+    binary += String.fromCharCode.apply(null, chunk);
   }
   
   const base64 = btoa(binary);

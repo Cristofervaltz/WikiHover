@@ -195,9 +195,11 @@ function showSaveIndicator() {
 
 function escapeHtml(str) {
   if (!str) return '';
+  // teper sovpadaet s content.js — ekraniruem i odinarnuyu kavychku tozhe
   return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
 }

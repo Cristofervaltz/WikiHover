@@ -287,6 +287,12 @@ body {
   list-style: none;
 }
 
+/* ubiraem defoltnyy marker na vsekh brauzerah */
+.details-summary::marker {
+  display: none;
+  content: '';
+}
+
 .details-summary::-webkit-details-marker {
   display: none;
 }

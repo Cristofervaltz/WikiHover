@@ -181,6 +181,9 @@ a.wikihover-enhanced:hover {
 .wikihover-lang-switcher {
   display: inline-flex;
   align-items: center;
+  /* chtob pri 6+ yazykah knopki perenosilis a ne vyvalivalis za kartochku */
+  flex-wrap: wrap;
+  max-width: 100%;
   background: var(--wikihover-badge-bg);
   border: 1px solid var(--wikihover-btn-border);
   border-radius: 9999px;
@@ -271,6 +274,8 @@ a.wikihover-enhanced:hover {
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  /* strahovka esli line-clamp ne srabotaet — tekst ne vyvalit kartochku */
+  max-height: calc(1.45em * 4);
 }
 
 /* Footer / Actions */
